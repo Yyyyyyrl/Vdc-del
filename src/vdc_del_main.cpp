@@ -13,6 +13,7 @@
 #include "processing/vdc_del_isosurface.h"
 #include "processing/vdc_refinement.h"
 #include "processing/vdc_sep_isov.h"
+#include "processing/vdc_site_select.h"
 #include "vdc_io.h"
 
 #include <algorithm>
@@ -185,7 +186,30 @@ int main(int argc, char* argv[]) {
 
     // Use accurate iso-crossing points when explicitly requested or when
     // separation uses a refined subgrid (keeps site selection consistent).
-    if (param.position_delv_on_isov) {
+    SiteSelectionStats site_stats;
+    if (param.max_sep_mode) {
+        std::vector<SepRegion> sep_regions;
+        sep_regions.reserve(param.max_sep_regions.size());
+        for (const auto &r : param.max_sep_regions) {
+            sep_regions.push_back(SepRegion{{r[0], r[1], r[2]}, {r[3], r[4], r[5]}, r[6]});
+        }
+        TimingStats::getInstance().startTimer("SiteSelection", "Total");
+        delaunaySites = select_sites_max_sep(
+            grid, activeCubes, param.isovalue,
+            param.max_sep_dist, param.site_subdiv, sep_regions, &site_stats);
+        TimingStats::getInstance().stopTimer("SiteSelection", "Total");
+        if (!param.terse) {
+            std::cout << "\nMax-sep site selection (sep=" << param.max_sep_dist
+                      << ", subdiv=" << param.site_subdiv << "):\n";
+            std::cout << "  Bipolar edges examined: " << site_stats.bipolar_edges << "\n";
+            std::cout << "  Selected sites: " << site_stats.accepted
+                      << " (boundary pass: " << site_stats.boundary_accepted << ")\n";
+        }
+        if (delaunaySites.empty()) {
+            std::cerr << "Error: Max-sep site selection produced no sites.\n";
+            return 1;
+        }
+    } else if (param.position_delv_on_isov) {
         delaunaySites = get_cube_accurate_iso_crossing_points(activeCubes);
     } else {
         delaunaySites = get_cube_centers(activeCubes);
@@ -200,15 +224,26 @@ int main(int argc, char* argv[]) {
     // Store per-site isosurface sample points in vertex info.
     // `info().index` is assigned by `construct_delaunay_triangulation` and matches
     // the active-cube list order for non-dummy vertices.
-    const std::vector<Point> isoCrossings = get_cube_accurate_iso_crossing_points(activeCubes);
-    for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-        if (vit->info().is_dummy) {
-            continue;
-        }
-        const int site_idx = vit->info().index;
-        if (site_idx >= 0 && static_cast<size_t>(site_idx) < isoCrossings.size()) {
-            vit->info().isov = isoCrossings[static_cast<size_t>(site_idx)];
+    if (param.max_sep_mode) {
+        // Max-sep sites are isosurface/grid-edge intersection points themselves.
+        for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
+            if (vit->info().is_dummy) {
+                continue;
+            }
+            vit->info().isov = vit->point();
             vit->info().has_isov_sample = true;
+        }
+    } else {
+        const std::vector<Point> isoCrossings = get_cube_accurate_iso_crossing_points(activeCubes);
+        for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
+            if (vit->info().is_dummy) {
+                continue;
+            }
+            const int site_idx = vit->info().index;
+            if (site_idx >= 0 && static_cast<size_t>(site_idx) < isoCrossings.size()) {
+                vit->info().isov = isoCrossings[static_cast<size_t>(site_idx)];
+                vit->info().has_isov_sample = true;
+            }
         }
     }
 
@@ -318,11 +353,36 @@ int main(int argc, char* argv[]) {
         std::cout << "\nComputing facet cycles...\n";
     }
 
+    // Optional scalar-based pairing for ambiguous edges (asymptotic-decider
+    // analogue on the dual Voronoi polygons). Applied through the modify-cycles
+    // recompute machinery, which handles per-edge methods; the conflict-driven
+    // flips on top remain the manifold safety net.
+    EdgeMatchingStateMap decider_states;
+    PairingDeciderStats decider_stats;
+    if (param.pair_decider) {
+        decider_states = compute_centroid_pairing_states(dt, grid, param.isovalue, &decider_stats);
+        if (!param.terse) {
+            std::cout << "Pairing decider: " << decider_stats.ambiguous_edges
+                      << " ambiguous edges, " << decider_stats.sep_pos_decisions
+                      << " decided SEP_POS, " << decider_stats.skipped << " skipped\n";
+        }
+        if (!param.mod_cyc) {
+            std::cerr << "Warning: -pair_decider requires the modify-cycles pass; "
+                         "-no_modcyc makes it a no-op.\n";
+        }
+    }
+
     compute_facet_cycles(dt);
 
     // Optional mod_cyc pass to fix non-manifolds from problematic matchings
     if (param.mod_cyc) {
-        modify_cycles_pass(dt);
+        const ModifyCyclesResult modcyc_result =
+            modify_cycles_pass(dt, param.pair_decider ? &decider_states : nullptr);
+        if (param.pair_decider && !param.terse) {
+            std::cout << "Pairing decider seeds: " << modcyc_result.seeds_kept
+                      << " kept, " << modcyc_result.seeds_reverted
+                      << " reverted (open fans)\n";
+        }
     }
 
     TimingStats::getInstance().stopTimer("CycleDetection", "Total");
@@ -350,6 +410,15 @@ int main(int argc, char* argv[]) {
         multi_isov_trace_dir,
         param.sep_split,
         param.supersample_r,
+        // With multi-resolution regions the move-cap must respect the finest
+        // separation anywhere, so use the minimum.
+        param.max_sep_mode
+            ? [&] {
+                  double s = param.max_sep_dist;
+                  for (const auto &r : param.max_sep_regions) s = std::min(s, r[6]);
+                  return s;
+              }()
+            : 0.0,
     };
 
     compute_cycle_isovertices(
@@ -382,8 +451,6 @@ int main(int argc, char* argv[]) {
     if (param.multi_isov_trace && !multi_isov_trace_dir.empty()) {
         vdc_debug::dump_duplicate_isovertex_positions(multi_isov_trace_dir, iso_surface);
     }
-
-    // maybe_trace_isovertex_stars(argv[0], param, dt, iso_surface); // TODO: implement or remove
 
     const size_t num_vertices = iso_surface.num_vertices();
     const size_t num_triangles = iso_surface.num_triangles();

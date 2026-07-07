@@ -14,6 +14,7 @@
 #include <vector>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 
 // ============================================================================
 // Facet and Edge Key Types
@@ -163,6 +164,35 @@ struct EdgeMatchingState {
     int flip_count = 0;            ///< Total flip count to prevent oscillation
 };
 
+//! Per-edge matching methods, keyed by the Delaunay-vertex index pair.
+typedef std::unordered_map<EdgeKey, EdgeMatchingState, EdgeKeyHash> EdgeMatchingStateMap;
+
+/**
+ * @brief Statistics from the centroid pairing decider.
+ */
+struct PairingDeciderStats {
+    size_t ambiguous_edges = 0;    ///< Edges with >= 4 valid isosurface facets examined.
+    size_t sep_pos_decisions = 0;  ///< Edges decided SEP_POS (differ from the SEP_NEG default).
+    size_t skipped = 0;            ///< Edges skipped (infinite ring cell or centroid outside grid).
+};
+
+/**
+ * @brief Decide the initial bipolar matching per ambiguous edge from the scalar field.
+ *
+ * For each Delaunay edge with >= 4 incident valid isosurface facets, samples the
+ * scalar field (trilinear) at the centroid of the dual Voronoi polygon (the
+ * circumcenters of the finite cells ringing the edge). A sample >= isovalue means
+ * the positive region is connected across the polygon, so negatives are separated
+ * (SEP_NEG, the default); a sample below the isovalue yields SEP_POS. This is the
+ * polygon analogue of the Marching Cubes midpoint/asymptotic decider. Only SEP_POS
+ * decisions are stored; the modify-cycles pass remains the manifold safety net.
+ */
+EdgeMatchingStateMap compute_centroid_pairing_states(
+    const Delaunay& dt,
+    const UnifiedGrid& grid,
+    float isovalue,
+    PairingDeciderStats* stats = nullptr);
+
 // ============================================================================
 // Statistics Tracking
 // ============================================================================
@@ -202,6 +232,7 @@ struct CycleIsovertexOptions {
     std::string multi_isov_trace_dir;         ///< Output directory for -multi_isov_trace (empty disables dumps).
     int sep_split = 0;                        ///< Number of cube splits per axis (K splits -> factor K+1 for effective cell size).
     int supersample_r = 1;                    ///< Supersample factor (R -> effective cell size divided by R).
+    double site_sep_dist = 0.0;               ///< -max_sep site separation in grid units; > 0 overrides the subgrid-based projection radius.
 };
 
 /**

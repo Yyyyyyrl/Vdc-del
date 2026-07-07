@@ -138,6 +138,8 @@ struct ModifyCyclesResult {
     int total_flips = 0;       ///< Total number of edge matching flips
     int problematic_edges = 0; ///< Number of problematic edges found
     int iterations = 0;        ///< Number of fix iterations performed
+    int seeds_kept = 0;        ///< Decider seeds kept after verify-and-revert
+    int seeds_reverted = 0;    ///< Decider seeds reverted (open/branching fans)
 };
 
 /**
@@ -149,9 +151,11 @@ struct ModifyCyclesResult {
  * - Recomputes cycles for affected vertices
  *
  * @param dt The Delaunay triangulation (must have cycles computed first).
+ * @param initial_states Optional per-edge initial matching methods; must match
+ *        what compute_facet_cycles was given so flips build on the same baseline.
  * @return ModifyCyclesResult containing statistics about the modifications.
  */
-ModifyCyclesResult modify_cycles_pass(Delaunay& dt);
+ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* initial_states = nullptr);
 
 // ============================================================================
 // Triangle Generation

@@ -71,6 +71,7 @@ set(PROCESSING_SOURCES
     src/processing/vdc_grid.cpp
     src/processing/vdc_func_delaunay.cpp
     src/processing/vdc_sep_isov.cpp
+    src/processing/vdc_site_select.cpp
     src/processing/vdc_refinement.cpp
     src/processing/vdc_del_cells.cpp
     src/processing/vdc_del_cycles.cpp
@@ -96,6 +97,15 @@ target_link_libraries(vdc-del
       CGAL::CGAL
       ZLIB::ZLIB
       ${TEEM_LIBRARY}
+)
+
+# ─── Mesh distance tool ──────────────────────────────────────────────────────
+add_executable(vdc-meshdist
+    src/tools/mesh_distance.cpp
+)
+target_link_libraries(vdc-meshdist
+    PRIVATE
+      CGAL::CGAL
 )
 
 # ─── Installation (optional) ─────────────────────────────────────────────────

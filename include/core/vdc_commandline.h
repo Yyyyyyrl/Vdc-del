@@ -38,6 +38,7 @@ struct VdcParam {
     bool refine_min_angle_enabled = false; //!< Guard: enable min-angle-driven refinement
     bool refine_max_angle_enabled = false; //!< Guard: enable max-angle-driven refinement
     bool mod_cyc = true;                   //!< Guard: run modify-cycles pass to fix non-manifolds (default: enabled)
+    bool pair_decider = false;             //!< Decide initial pairing per ambiguous edge from the scalar at the dual Voronoi polygon centroid
     bool flip_small_dihedral_cells = true; //!< Flip cell signs when 3/4 isosurface facets form small dihedrals
     double dihedral_angle_threshold_deg = 5.0; //!< Dihedral angle threshold in degrees (default: 5)
 
@@ -51,6 +52,11 @@ struct VdcParam {
     int supersample_r;             //!< Factor by which the input data is supersampled.
     int sep_dist;                  //!< Separation clearance measured in subcubes.
     int sep_split;                 //!< Number of splits (K) for refined subgrid (factor = K+1).
+    bool max_sep_mode;             //!< Select sites as a maximal sep-distance-separated set of isosurface points.
+    double max_sep_dist;           //!< Euclidean separation distance in grid units for -max_sep.
+    int site_subdiv;               //!< Virtual splits per cube axis during -max_sep site selection (0 = none).
+    //! Multi-resolution regions for -max_sep: {x0,y0,z0,x1,y1,z1,sep} per entry (physical coords).
+    std::vector<std::array<double, 7>> max_sep_regions;
     double refine_min_surface_angle_deg; //!< Target min surface angle (deg) for optional refinement
     double refine_max_surface_angle_deg; //!< Target max surface angle (deg) triggering refinement when large
     int refine_insert_resolution;        //!< 1=cube center, 2=2x2x2, 3=3x3x3 subcell
@@ -78,6 +84,7 @@ struct VdcParam {
           refine_min_angle_enabled(false),
           refine_max_angle_enabled(false),
           mod_cyc(true),
+          pair_decider(false),
           flip_small_dihedral_cells(true),
           dihedral_angle_threshold_deg(5.0),
           dump_site_selection_json(""),
@@ -88,6 +95,9 @@ struct VdcParam {
           supersample_r(1),
           sep_dist(1),
           sep_split(0),
+          max_sep_mode(false),
+          max_sep_dist(1.0),
+          site_subdiv(0),
           refine_min_surface_angle_deg(20.0),
           refine_max_surface_angle_deg(-1.0),
           refine_insert_resolution(3)
@@ -102,6 +112,8 @@ struct VdcParam {
         out << "  Output format: " << output_format << "\n";
         out << "  Output filename: " << output_filename << "\n";
         out << "  Separation: " << (sep ? "true" : "false") << " (dist=" << sep_dist << ", split=" << sep_split << ")\n";
+        out << "  Max-sep site selection: " << (max_sep_mode ? "true" : "false")
+            << " (sep=" << max_sep_dist << ", subdiv=" << site_subdiv << ")\n";
         out << "  Multi isov: " << (multi_isov ? "true" : "false") << "\n";
         out << "  Supersample: " << (supersample ? "true" : "false") << "\n";
         out << "  Position DelV on IsoV: " << (position_delv_on_isov ? "true" : "false") << "\n";

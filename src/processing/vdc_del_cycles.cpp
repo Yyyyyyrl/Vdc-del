@@ -4222,6 +4222,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
     bool move_cap_strict,
     int sep_split,
     int supersample_r,
+    double site_sep_dist,
     const StrictTetPreservationContext& strict_context
 ) {
     std::vector<Vertex_handle> multi_cycle_vertices;
@@ -4274,7 +4275,13 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     isovertices[c] = cube_center;
                 }
             } else {
-                const double sphere_radius = compute_sphere_radius(vit, dt, grid, sep_split, supersample_r);
+                // site_sep_dist is in physical units; the projection radius lives in
+                // internal coordinates, so divide by the largest physical step to stay
+                // within half the (internal) inter-site distance under anisotropy.
+                const double sphere_radius = (site_sep_dist > 0.0)
+                    ? 0.5 * site_sep_dist * std::min({grid.spacing[0], grid.spacing[1], grid.spacing[2]})
+                      / std::max({1.0f, grid.physical_spacing[0], grid.physical_spacing[1], grid.physical_spacing[2]})
+                    : compute_sphere_radius(vit, dt, grid, sep_split, supersample_r);
                 const bool trace_cap = vdc_debug::trace_selfi_enabled(vit->info().index);
                 if (trace_cap) {
                     // For traced multi-cycle vertices, always dump cycle metadata even when
@@ -5364,8 +5371,14 @@ void compute_cycle_isovertices(
     // - Stage 2 uses it (when -foldover is enabled) as a deterministic step size
     //   for within-cycle fan foldover correction.
     //
-    // This depends only on grid spacing + sep_split + supersample
-    const double sphere_radius = 0.5 *
+    // This depends only on grid spacing + sep_split + supersample.
+    // In -max_sep mode the natural scale is the site separation distance instead
+    // (physical units; divided by the largest physical step to stay conservative
+    // in internal coordinates under anisotropy).
+    const double sphere_radius = (options.site_sep_dist > 0.0)
+        ? 0.5 * options.site_sep_dist * std::min({grid.spacing[0], grid.spacing[1], grid.spacing[2]})
+          / std::max({1.0f, grid.physical_spacing[0], grid.physical_spacing[1], grid.physical_spacing[2]})
+        : 0.5 *
         (std::min({grid.spacing[0], grid.spacing[1], grid.spacing[2]}) /
          (static_cast<double>(std::max(1, options.sep_split + 1)) *
           static_cast<double>(std::max(1, options.supersample_r))));
@@ -5376,7 +5389,7 @@ void compute_cycle_isovertices(
     std::vector<Vertex_handle> multi_cycle_vertices = initialize_cycle_isovertices(
         dt, grid, isovalue, cell_by_index, stats, options.position_multi_isov_on_delv,
         options.move_cap, options.move_cap_strict, options.sep_split, options.supersample_r,
-        strict_context);
+        options.site_sep_dist, strict_context);
 
     if (options.position_multi_isov_on_delv) {
         DEBUG_PRINT("[DEL-ISOV] Skipping multi-cycle repositioning (-position_multi_isov_on_delv).");
@@ -5458,14 +5471,17 @@ static void flip_edge_matching(EdgeMatchingState& state) {
 }
 
 //! @brief Recompute cycles for a single vertex using current edge matching states
-static void recompute_cycles_for_vertex(
+//! @return true iff every facet at the vertex ends with exactly two partners in
+//! the adjacency (all components are closed fans); false indicates an open or
+//! branching fan, i.e. the current per-edge matchings are locally inconsistent.
+static bool recompute_cycles_for_vertex(
     Delaunay& dt,
     Vertex_handle v_handle,
     const std::vector<Cell_handle>& cell_by_index,
     const std::unordered_map<EdgeKey, EdgeMatchingState, EdgeKeyHash>& edge_matching_states
 ) {
     if (!v_handle->info().active || v_handle->info().is_dummy) {
-        return;
+        return true;
     }
 
     // Clear existing cycles
@@ -5501,7 +5517,7 @@ static void recompute_cycles_for_vertex(
     }
 
     if (isosurface_facets.empty()) {
-        return;
+        return true;
     }
 
     // Build facet -> id map
@@ -5601,6 +5617,15 @@ static void recompute_cycles_for_vertex(
 
     }
 
+    // Closure check: closed fans give every facet exactly two partners.
+    bool all_closed = true;
+    for (int fid = 0; fid < n; ++fid) {
+        if (adj[fid].size() != 2) {
+            all_closed = false;
+            break;
+        }
+    }
+
     // Extract connected components as cycles
     std::vector<bool> visited(n, false);
     std::vector<std::vector<std::pair<int, int>>> cycles;
@@ -5627,16 +5652,186 @@ static void recompute_cycles_for_vertex(
 
     v_handle->info().facet_cycles = cycles;
     write_facet_cycle_indices_for_vertex(v_handle, cell_by_index);
+    return all_closed;
 }
 
-ModifyCyclesResult modify_cycles_pass(Delaunay& dt) {
+EdgeMatchingStateMap compute_centroid_pairing_states(
+    const Delaunay& dt,
+    const UnifiedGrid& grid,
+    float isovalue,
+    PairingDeciderStats* stats)
+{
+    EdgeMatchingStateMap states;
+    PairingDeciderStats local_stats;
+
+    const std::vector<Cell_handle> cell_by_index = build_cell_index_vector(dt);
+
+    for (auto eit = dt.finite_edges_begin(); eit != dt.finite_edges_end(); ++eit) {
+        const Edge& e = *eit;
+        Vertex_handle a = e.first->vertex(e.second);
+        Vertex_handle b = e.first->vertex(e.third);
+        if (dt.is_infinite(a) || dt.is_infinite(b)) continue;
+        if (a->info().is_dummy || b->info().is_dummy) continue;
+        if (!a->info().active || !b->info().active) continue;
+        if (!edge_has_at_least_n_valid_isosurface_facets(dt, e, cell_by_index, 4)) continue;
+
+        local_stats.ambiguous_edges++;
+
+        // Centroid of the dual Voronoi polygon = mean of the circumcenters of the
+        // finite cells ringing the edge.
+        Delaunay::Cell_circulator cc_start = dt.incident_cells(e);
+        Delaunay::Cell_circulator cc = cc_start;
+        double cx = 0.0, cy = 0.0, cz = 0.0;
+        int ring_size = 0;
+        bool has_infinite = false;
+        do {
+            if (dt.is_infinite(cc)) {
+                has_infinite = true;
+                break;
+            }
+            const Point& c = cc->info().circumcenter;
+            cx += c.x();
+            cy += c.y();
+            cz += c.z();
+            ring_size++;
+            ++cc;
+        } while (cc != cc_start);
+
+        if (has_infinite || ring_size == 0) {
+            local_stats.skipped++;
+            continue;
+        }
+
+        const Point centroid(cx / ring_size, cy / ring_size, cz / ring_size);
+
+        // Circumcenters (and hence the centroid) can lie outside the grid near the
+        // boundary; the field is undefined there, so keep the default pairing.
+        if (centroid.x() < grid.min_coord[0] || centroid.x() > grid.max_coord[0] ||
+            centroid.y() < grid.min_coord[1] || centroid.y() > grid.max_coord[1] ||
+            centroid.z() < grid.min_coord[2] || centroid.z() > grid.max_coord[2]) {
+            local_stats.skipped++;
+            continue;
+        }
+
+        const float value = trilinear_interpolate(centroid, grid);
+        if (value < isovalue) {
+            // Negative interior: the negative region crosses the polygon, so keep
+            // negatives connected and separate the positive regions instead.
+            EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().index, b->info().index);
+            EdgeMatchingState state;
+            state.method = BIPOLAR_MATCH_METHOD::SEP_POS;
+            states.emplace(ekey, state);
+            local_stats.sep_pos_decisions++;
+        }
+        // value >= isovalue: SEP_NEG, which is the implicit default; store nothing.
+    }
+
+    if (stats != nullptr) {
+        *stats = local_stats;
+    }
+    return states;
+}
+
+//! @brief Cycle index of facet (cell_index, facet_index) at vertex x, as triangle
+//! generation will read it: the stored per-slot cache, with a search fallback.
+static int cycle_index_at_vertex(
+    Vertex_handle x,
+    Cell_handle cell,
+    int facet_index)
+{
+    const int v_local = find_vertex_index_in_cell(cell, x);
+    if (v_local >= 0) {
+        const int anchor = (facet_index + 1) % 4;
+        const int slot = (v_local - anchor + 4) % 4;
+        if (slot >= 0 && slot < 3) {
+            const int cached = cell->info().facet_info[facet_index].dualCellEdgeIndex[slot];
+            if (cached >= 0) {
+                return cached;
+            }
+        }
+    }
+    const auto& cycles = x->info().facet_cycles;
+    const int cell_index = cell->info().index;
+    for (size_t c = 0; c < cycles.size(); ++c) {
+        for (const auto& [ci, fi] : cycles[c]) {
+            if (ci == cell_index && fi == facet_index) {
+                return static_cast<int>(c);
+            }
+        }
+    }
+    return -1;
+}
+
+//! @brief True iff every cycle at u forms a single mesh-connected fan.
+/*!
+ * Two facets of a cycle at u share an output-mesh edge iff they share another
+ * Delaunay vertex x and are assigned the same cycle at x. A cycle whose facets
+ * split into several mesh-connected components produces a non-manifold output
+ * vertex (disjoint closed fans meeting at one vertex) even though the
+ * per-vertex adjacency is a single closed loop. Requires the per-facet cycle
+ * indices of all neighbors to be up to date.
+ */
+static bool vertex_mesh_links_connected(
+    Delaunay& dt,
+    Vertex_handle u,
+    const std::vector<Cell_handle>& cell_by_index)
+{
+    (void)dt;
+    for (const auto& cyc : u->info().facet_cycles) {
+        const int n = static_cast<int>(cyc.size());
+        if (n < 2) continue;
+
+        std::vector<int> parent(n);
+        for (int i = 0; i < n; ++i) parent[i] = i;
+        auto find = [&parent](int a) {
+            while (parent[a] != a) { parent[a] = parent[parent[a]]; a = parent[a]; }
+            return a;
+        };
+
+        // Union facets that share a mesh vertex (neighbor delv, cycle-at-delv).
+        std::unordered_map<int64_t, int> key_to_facet;
+        for (int i = 0; i < n; ++i) {
+            Cell_handle cell = lookup_cell(cell_by_index, cyc[i].first);
+            if (cell == Cell_handle()) return false;
+            for (int j = 0; j < 4; ++j) {
+                if (j == cyc[i].second) continue;
+                Vertex_handle x = cell->vertex(j);
+                if (x == u) continue;
+                const int cx = cycle_index_at_vertex(x, cell, cyc[i].second);
+                if (cx < 0) continue;
+                const int64_t key = static_cast<int64_t>(x->info().index) * 256 + cx;
+                auto it = key_to_facet.find(key);
+                if (it == key_to_facet.end()) {
+                    key_to_facet.emplace(key, i);
+                } else {
+                    parent[find(it->second)] = find(i);
+                }
+            }
+        }
+
+        const int root = find(0);
+        for (int i = 1; i < n; ++i) {
+            if (find(i) != root) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* initial_states) {
     ModifyCyclesResult result;
     const int MAX_ITERATIONS = 10;
 
     const std::vector<Cell_handle> cell_by_index = build_cell_index_vector(dt);
 
     // Store only edges whose matching has been modified; all other edges implicitly use SEP_NEG.
+    // When a pairing decider provided initial methods, seed the map with them so
+    // conflict detection and flips build on the same baseline as the initial cycles.
     std::unordered_map<EdgeKey, EdgeMatchingState, EdgeKeyHash> edge_matching_states;
+    if (initial_states != nullptr) {
+        edge_matching_states = *initial_states;
+    }
 
     // Precompute ambiguous edges (>=4 incident valid isosurface facets) since only these can change under flips.
     std::vector<Edge> ambiguous_edges;
@@ -5656,8 +5851,91 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt) {
         return result;
     }
 
+    // Apply decider-provided initial methods through the recompute machinery,
+    // with verify-and-revert. Two consistency requirements drive the design:
+    // (1) mixed per-edge methods can leave a vertex with an open or branching
+    // fan (validated per vertex: closed fans only); (2) the slot/chain-based
+    // initial construction and this DFS-based recompute can group unmatched
+    // facets differently, so once any per-edge method differs from the uniform
+    // convention, ALL active vertices are rebuilt here — one grouping authority
+    // — otherwise a fan can silently split across an initial/recomputed vertex
+    // pair (observed as non-manifold vertices on single-cycle fans). Seeds
+    // touching invalid vertices are reverted until every fan closes, keeping
+    // the maximal safe subset of the decider's decisions.
+    if (initial_states != nullptr && !initial_states->empty()) {
+        auto revert_seeds_at = [&](Vertex_handle vh) -> size_t {
+            size_t reverted = 0;
+            std::vector<Edge> vertex_edges;
+            dt.incident_edges(vh, std::back_inserter(vertex_edges));
+            for (const Edge& e : vertex_edges) {
+                Vertex_handle a = e.first->vertex(e.second);
+                Vertex_handle b = e.first->vertex(e.third);
+                if (dt.is_infinite(a) || dt.is_infinite(b)) continue;
+                EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().index, b->info().index);
+                if (initial_states->find(ekey) == initial_states->end()) continue;
+                if (edge_matching_states.erase(ekey) > 0) {
+                    reverted++;
+                }
+            }
+            return reverted;
+        };
+
+        const int MAX_SEED_PASSES = 50;
+        for (int pass = 0; pass < MAX_SEED_PASSES; ++pass) {
+            // Phase 1: rebuild every active vertex so all per-facet cycle
+            // indices are fresh; collect open/branching fans.
+            std::vector<Vertex_handle> invalid;
+            for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
+                if (!vit->info().active || vit->info().is_dummy) continue;
+                if (!recompute_cycles_for_vertex(dt, vit, cell_by_index, edge_matching_states)) {
+                    invalid.push_back(vit);
+                }
+            }
+            // Phase 2: mesh-level link check (needs phase 1 complete).
+            for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
+                if (!vit->info().active || vit->info().is_dummy) continue;
+                if (!vertex_mesh_links_connected(dt, vit, cell_by_index)) {
+                    invalid.push_back(vit);
+                }
+            }
+            if (invalid.empty()) break;
+
+            // Revert seeds at invalid vertices; if none are incident, widen to
+            // their Delaunay neighbors (pocket-type defects involve edges of a
+            // cell not all incident on the defective vertex).
+            size_t reverted_this_pass = 0;
+            for (Vertex_handle vh : invalid) {
+                reverted_this_pass += revert_seeds_at(vh);
+            }
+            if (reverted_this_pass == 0) {
+                for (Vertex_handle vh : invalid) {
+                    std::vector<Vertex_handle> neighbors;
+                    dt.finite_adjacent_vertices(vh, std::back_inserter(neighbors));
+                    for (Vertex_handle nb : neighbors) {
+                        if (nb->info().is_dummy) continue;
+                        reverted_this_pass += revert_seeds_at(nb);
+                    }
+                }
+            }
+            result.seeds_reverted += static_cast<int>(reverted_this_pass);
+
+            // No seed left to blame but a vertex is still bad: stop (defensive;
+            // the uniform-convention baseline is valid everywhere).
+            if (reverted_this_pass == 0) {
+                break;
+            }
+        }
+    }
+
     std::vector<Vertex_handle> dirty_vertices;
     dirty_vertices.reserve(1024);
+
+    // With decider seeds, conflict repair and seed validation interact: fixing
+    // duplicate-pair conflicts can break fans near seeds, and reverting seeds
+    // can reintroduce conflicts. Alternate the two until both are satisfied.
+    const bool decider_active = (initial_states != nullptr && !initial_states->empty());
+    const int MAX_ROUNDS = decider_active ? 10 : 1;
+    for (int round = 0; round < MAX_ROUNDS; ++round) {
 
     // Iterate until no conflicts or max iterations.
     for (int iter = 0; iter < MAX_ITERATIONS; ++iter) {
@@ -5781,6 +6059,95 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt) {
         for (auto& [k, state] : edge_matching_states) {
             state.flipped = false;
         }
+    }
+
+    // Post-conflict validation for decider seeds: conflict-driven flips above
+    // may have broken a fan (open fans or split mesh links) near seeds. Rebuild
+    // all vertices, validate, revert seeds at invalid vertices, and — since
+    // reverts can reintroduce duplicate-pair conflicts — loop back to the
+    // conflict pass. Converges toward the uniform-convention baseline.
+    if (!decider_active) {
+        break;
+    }
+    {
+        auto revert_seeds_near = [&](Vertex_handle vh) -> size_t {
+            size_t reverted = 0;
+            std::vector<Edge> vertex_edges;
+            dt.incident_edges(vh, std::back_inserter(vertex_edges));
+            for (const Edge& e : vertex_edges) {
+                Vertex_handle a = e.first->vertex(e.second);
+                Vertex_handle b = e.first->vertex(e.third);
+                if (dt.is_infinite(a) || dt.is_infinite(b)) continue;
+                EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().index, b->info().index);
+                if (initial_states->find(ekey) == initial_states->end()) continue;
+                if (edge_matching_states.erase(ekey) > 0) {
+                    reverted++;
+                }
+            }
+            return reverted;
+        };
+
+        std::vector<Vertex_handle> invalid;
+        for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
+            if (!vit->info().active || vit->info().is_dummy) continue;
+            if (!recompute_cycles_for_vertex(dt, vit, cell_by_index, edge_matching_states)) {
+                invalid.push_back(vit);
+            }
+        }
+        for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
+            if (!vit->info().active || vit->info().is_dummy) continue;
+            if (!vertex_mesh_links_connected(dt, vit, cell_by_index)) {
+                invalid.push_back(vit);
+            }
+        }
+        if (invalid.empty()) {
+            break;
+        }
+
+        size_t reverted_this_round = 0;
+        for (Vertex_handle vh : invalid) {
+            reverted_this_round += revert_seeds_near(vh);
+        }
+        if (reverted_this_round == 0) {
+            for (Vertex_handle vh : invalid) {
+                std::vector<Vertex_handle> neighbors;
+                dt.finite_adjacent_vertices(vh, std::back_inserter(neighbors));
+                for (Vertex_handle nb : neighbors) {
+                    if (nb->info().is_dummy) continue;
+                    reverted_this_round += revert_seeds_near(nb);
+                }
+            }
+        }
+        result.seeds_reverted += static_cast<int>(reverted_this_round);
+        if (reverted_this_round == 0) {
+            break;
+        }
+        // Rebuild with the reduced seed set before re-running conflict repair.
+        for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
+            if (!vit->info().active || vit->info().is_dummy) continue;
+            recompute_cycles_for_vertex(dt, vit, cell_by_index, edge_matching_states);
+        }
+    }
+    } // outer conflict/validation rounds
+
+    // With decider seeds, cycles were rebuilt in multiple waves; wipe every
+    // per-facet cycle-index cache and rewrite from the final cycles so triangle
+    // generation cannot read a stale slot from an earlier wave.
+    if (decider_active) {
+        for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
+            for (int i = 0; i < 4; ++i) {
+                for (int s = 0; s < 3; ++s) {
+                    cit->info().facet_info[i].dualCellEdgeIndex[s] = -1;
+                }
+            }
+        }
+        for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
+            if (!vit->info().active || vit->info().is_dummy) continue;
+            write_facet_cycle_indices_for_vertex(vit, cell_by_index);
+        }
+    }
+    if (initial_states != nullptr) {
+        result.seeds_kept = static_cast<int>(initial_states->size()) - result.seeds_reverted;
     }
 
     if (indicator && result.total_flips > 0) {

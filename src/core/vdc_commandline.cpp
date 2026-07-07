@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <sstream>
 
 //! Prints a brief usage message (options listed compactly).
 void usage_message()
@@ -31,6 +32,15 @@ void print_help()
     std::cout << "  -sep_dist {D}               : Separation distance in refined subcubes (default: 1 = off).\n";
     std::cout << "  -sep_split {K}              : Number of cube splits per axis. (default: K=0, no splits)\n";
     std::cout << "                               K=1 means grid cube is split into 8 subcubes, splitting once in each direction.\n";
+    std::cout << "  -max_sep {D}                : Select Delaunay sites as a maximal set of isosurface/grid-edge\n";
+    std::cout << "                               intersection points with pairwise Euclidean distance >= D, measured\n";
+    std::cout << "                               in physical units (= grid units on unit-spacing volumes).\n";
+    std::cout << "                               Grid-boundary points are selected first. Replaces -sep_dist/-sep_split.\n";
+    std::cout << "  -site_subdiv {n}            : With -max_sep, virtually split each cube n times per axis before\n";
+    std::cout << "                               computing edge intersections (default: 0 = grid edges only).\n";
+    std::cout << "  -max_sep_region \"x0 y0 z0 x1 y1 z1 D\": With -max_sep, use separation D inside the axis-aligned\n";
+    std::cout << "                               box [x0,x1]x[y0,y1]x[z0,z1] (physical coords). Repeatable; the\n";
+    std::cout << "                               last matching region wins (multi-resolution generation).\n";
     std::cout << "  -supersample {factor}       : Supersample the input data by the given factor.\n";
     std::cout << "  -multi_isov                 : Use multi iso-vertices mode (default).\n";
     std::cout << "  -single_isov                : Use single iso-vertices mode.\n";
@@ -54,6 +64,10 @@ void print_help()
     std::cout << "  -terse                      : Print only the number of vertices/triangles and the output file.\n";
     std::cout << "  -timing_stats               : Print timing statistics after the run.\n";
     std::cout << "  -no_modcyc                  : Disable modify-cycles pass (enabled by default).\n";
+    std::cout << "  -pair_decider               : Decide the initial facet pairing at each ambiguous Delaunay edge\n";
+    std::cout << "                               from the scalar (trilinear) at the dual Voronoi polygon centroid,\n";
+    std::cout << "                               instead of the fixed separate-negatives convention. The\n";
+    std::cout << "                               modify-cycles pass still repairs any remaining non-manifold edges.\n";
     std::cout << "  -help                       : Print this help message.\n\n";
     std::cout << "DEBUGGING OPTIONS:\n";
     std::cout << "  -debug                      : Enable debug logging ([DEBUG]/[ISO]/[ISO-MATCH]/[CYC-MOD]).\n";
@@ -113,6 +127,32 @@ void parse_arguments(int argc, char *argv[], VdcParam &vp)
         {
             vp.sep_split = std::atoi(argv[++i]); // Number of splits (K).
             sep_requested = true;
+        }
+        else if (arg == "-max_sep" && i + 1 < argc)
+        {
+            vp.max_sep_mode = true;                 // Enable maximal-separation site selection.
+            vp.max_sep_dist = std::atof(argv[++i]); // Euclidean separation distance in grid units.
+        }
+        else if (arg == "-site_subdiv" && i + 1 < argc)
+        {
+            vp.site_subdiv = std::atoi(argv[++i]);  // Virtual splits per cube axis (site selection).
+        }
+        else if (arg == "-max_sep_region" && i + 1 < argc)
+        {
+            // Multi-resolution region: "x0 y0 z0 x1 y1 z1 sep" (physical coordinates).
+            std::istringstream region_in(argv[++i]);
+            std::array<double, 7> region{};
+            bool ok = true;
+            for (double &value : region)
+            {
+                if (!(region_in >> value)) { ok = false; break; }
+            }
+            if (!ok)
+            {
+                std::cerr << "Error: -max_sep_region expects 7 numbers: \"x0 y0 z0 x1 y1 z1 sep\".\n";
+                exit(EXIT_FAILURE);
+            }
+            vp.max_sep_regions.push_back(region);
         }
         else if (arg == "-supersample" && i + 1 < argc)
         {
@@ -252,6 +292,10 @@ void parse_arguments(int argc, char *argv[], VdcParam &vp)
         {
             vp.mod_cyc = false; // Disable modify-cycles pass
         }
+        else if (arg == "-pair_decider")
+        {
+            vp.pair_decider = true; // Scalar-based initial pairing at ambiguous edges
+        }
         else
         {
             // Handle unknown options.
@@ -277,6 +321,35 @@ void parse_arguments(int argc, char *argv[], VdcParam &vp)
     if (vp.sep_dist < 0) vp.sep_dist = 0;
     if (vp.sep_split < 0) vp.sep_split = 0;
     vp.sep = sep_requested || (vp.sep_dist > 1 || vp.sep_split > 0);
+
+    // Maximal-separation site selection replaces subgrid separation.
+    if (vp.max_sep_mode)
+    {
+        if (sep_requested)
+        {
+            std::cerr << "Error: -max_sep cannot be combined with -sep_dist/-sep_split.\n";
+            exit(EXIT_FAILURE);
+        }
+        if (!(vp.max_sep_dist > 0.0))
+        {
+            std::cerr << "Error: -max_sep distance must be > 0.\n";
+            exit(EXIT_FAILURE);
+        }
+        if (vp.site_subdiv < 0) vp.site_subdiv = 0;
+        for (const auto &r : vp.max_sep_regions)
+        {
+            if (!(r[6] > 0.0) || r[0] > r[3] || r[1] > r[4] || r[2] > r[5])
+            {
+                std::cerr << "Error: -max_sep_region box must satisfy min <= max and sep > 0.\n";
+                exit(EXIT_FAILURE);
+            }
+        }
+    }
+    else if (!vp.max_sep_regions.empty())
+    {
+        std::cerr << "Error: -max_sep_region requires -max_sep.\n";
+        exit(EXIT_FAILURE);
+    }
 
     // Generate default output filename if not specified.
     if (vp.output_filename.empty())
@@ -309,6 +382,17 @@ void parse_arguments(int argc, char *argv[], VdcParam &vp)
         {
             vp.output_filename += "_sep-isov-D" + std::to_string(vp.sep_dist)
                                   + "-S" + std::to_string(vp.sep_split);
+        }
+
+        if (vp.max_sep_mode)
+        {
+            std::ostringstream sep_label;
+            sep_label << "_max-sep" << vp.max_sep_dist;
+            if (vp.site_subdiv > 0)
+            {
+                sep_label << "-sub" << vp.site_subdiv;
+            }
+            vp.output_filename += sep_label.str();
         }
 
         if (!vp.mod_cyc)
