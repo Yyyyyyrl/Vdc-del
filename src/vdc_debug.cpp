@@ -59,15 +59,15 @@ void print_facet(Facet f)
     std::cout << "ifacet: " << iFacet << std::endl;
 }
 
-void write_dummy_points(UnifiedGrid &grid, std::vector<Point> dummy_points)
+void write_dummy_points(vdc::ScalarGrid &grid, std::vector<Point> dummy_points)
 {
     std::ofstream ofs("dummy_points.csv");
-    ofs << grid.num_cells[0] << ","
-        << grid.num_cells[1] << ","
-        << grid.num_cells[2] << ","
-        << grid.physical_spacing[0] << ","
-        << grid.physical_spacing[1] << ","
-        << grid.physical_spacing[2] << "\n";
+    ofs << grid_sample_count(grid, 0) << ","
+        << grid_sample_count(grid, 1) << ","
+        << grid_sample_count(grid, 2) << ","
+        << grid_physical_spacing(grid, 0) << ","
+        << grid_physical_spacing(grid, 1) << ","
+        << grid_physical_spacing(grid, 2) << "\n";
     ofs << "x,y,z\n";
     for (const auto &p : dummy_points)
     {
@@ -220,7 +220,7 @@ namespace vdc_debug {
 
 void dump_site_selection_json(
     const std::filesystem::path& path,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue,
     int sep_dist,
     int sep_split,
@@ -237,8 +237,9 @@ void dump_site_selection_json(
     out << std::setprecision(17);
     out << "{\n";
     out << "  \"isovalue\": " << static_cast<double>(isovalue) << ",\n";
-    out << "  \"grid_num_cells\": [" << grid.num_cells[0] << "," << grid.num_cells[1] << "," << grid.num_cells[2] << "],\n";
-    out << "  \"grid_spacing\": [" << grid.spacing[0] << "," << grid.spacing[1] << "," << grid.spacing[2] << "],\n";
+    out << "  \"grid_num_cells\": [" << grid_sample_count(grid, 0) << ","
+        << grid_sample_count(grid, 1) << "," << grid_sample_count(grid, 2) << "],\n";
+    out << "  \"grid_spacing\": [1,1,1],\n";
     out << "  \"sep_dist\": " << sep_dist << ",\n";
     out << "  \"sep_split\": " << sep_split << ",\n";
 
@@ -1098,7 +1099,9 @@ void dump_isovertex_map_txt(
 
 std::string prepare_multi_isov_trace_dir(const char* argv0, const VdcParam& param) {
     std::filesystem::path repo_root;
-    {
+    if (std::getenv("VDC_REGRESSION_RUN") != nullptr) {
+        repo_root = std::filesystem::current_path();
+    } else {
         std::error_code ec;
         std::filesystem::path exe_path = std::filesystem::weakly_canonical(argv0, ec);
         if (ec || exe_path.empty()) {

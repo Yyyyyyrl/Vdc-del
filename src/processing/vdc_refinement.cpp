@@ -80,7 +80,7 @@ static bool cell_has_dummy_vertex(const Cell_handle &cell)
     return false;
 }
 
-static bool is_bipolar_segment(const Segment3 &seg, const UnifiedGrid &grid, float isovalue)
+static bool is_bipolar_segment(const Segment3 &seg, const vdc::ScalarGrid &grid, float isovalue)
 {
     const Point &p0 = seg.source();
     const Point &p1 = seg.target();
@@ -110,7 +110,7 @@ static void reindex_cells(Delaunay &dt)
 }
 
 RefinementStats refine_delaunay(Delaunay &dt,
-                                const UnifiedGrid &grid,
+                                const vdc::ScalarGrid &grid,
                                 const std::vector<Cube> &active_cubes,
                                 const VdcParam &params)
 {

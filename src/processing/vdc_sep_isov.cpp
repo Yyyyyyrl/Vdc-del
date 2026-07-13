@@ -12,10 +12,10 @@
 // ============================================================================
 
 //! @brief Compute minimum distance to bounding box boundary in grid space
-static inline int min_distance_to_boundary(int i, int j, int k, const UnifiedGrid &grid) {
-    const int nx = grid.num_cells[0];
-    const int ny = grid.num_cells[1];
-    const int nz = grid.num_cells[2];
+static inline int min_distance_to_boundary(int i, int j, int k, const vdc::ScalarGrid &grid) {
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
     int dist_i = std::min(i, (nx - 2) - i);
     int dist_j = std::min(j, (ny - 2) - j);
     int dist_k = std::min(k, (nz - 2) - k);
@@ -23,9 +23,9 @@ static inline int min_distance_to_boundary(int i, int j, int k, const UnifiedGri
 }
 
 //! @brief Compute linear index in a refined grid of factor `factor`
-static inline int linear_cell_index_refined(int i, int j, int k, const UnifiedGrid &grid, int factor) {
-    const int rx = factor * (grid.num_cells[0] - 1);
-    const int ry = factor * (grid.num_cells[1] - 1);
+static inline int linear_cell_index_refined(int i, int j, int k, const vdc::ScalarGrid &grid, int factor) {
+    const int rx = factor * (grid_sample_count(grid, 0) - 1);
+    const int ry = factor * (grid_sample_count(grid, 1) - 1);
     return k * rx * ry + j * rx + i;
 }
 
@@ -44,10 +44,17 @@ static inline void decode_subgrid_loc(int subgrid_index, int factor, int loc[3])
 // ============================================================================
 
 Point compute_iso_crossing_point_accurate(
-    const UnifiedGrid &grid,
+    const vdc::ScalarGrid &grid,
     int i, int j, int k,
     float isovalue)
 {
+    if (i < 0 || j < 0 || k < 0 ||
+        i + 1 >= grid_sample_count(grid, 0) ||
+        j + 1 >= grid_sample_count(grid, 1) ||
+        k + 1 >= grid_sample_count(grid, 2)) {
+        throw std::out_of_range("Iso-crossing cube index is outside the grid cell range");
+    }
+
     static const int cubeVertices[8][3] = {
         {0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
         {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}
@@ -58,12 +65,12 @@ Point compute_iso_crossing_point_accurate(
         {0, 4}, {1, 5}, {2, 6}, {3, 7}
     };
 
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
 
     float base_x = i * dx + min_x;
     float base_y = j * dy + min_y;
@@ -76,10 +83,10 @@ Point compute_iso_crossing_point_accurate(
             base_x + cubeVertices[v][0] * dx,
             base_y + cubeVertices[v][1] * dy,
             base_z + cubeVertices[v][2] * dz);
-        scalarValues[v] = grid.get_value(
-            i + cubeVertices[v][0],
-            j + cubeVertices[v][1],
-            k + cubeVertices[v][2]);
+        scalarValues[v] = grid.value_unchecked(
+            static_cast<std::size_t>(i + cubeVertices[v][0]),
+            static_cast<std::size_t>(j + cubeVertices[v][1]),
+            static_cast<std::size_t>(k + cubeVertices[v][2]));
     }
 
     std::vector<Point> intersectionPoints;
@@ -121,16 +128,15 @@ Point compute_iso_crossing_point_accurate(
 static int determine_subgrid_index(
     const Point &isoCrossingPoint,
     const Cube &cube,
-    const UnifiedGrid &grid,
     int factor,
     int loc_out[3])
 {
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
 
     float rel_x = (isoCrossingPoint.x() - (cube.indices[0] * dx + min_x)) / dx;
     float rel_y = (isoCrossingPoint.y() - (cube.indices[1] * dy + min_y)) / dy;
@@ -182,7 +188,6 @@ static float quantize_offset(float raw_offset, int sep_split) {
 //! @brief Compute cube center snapped to refined subgrid centers
 static Point compute_snapped_center(
     const Cube &cube,
-    const UnifiedGrid &grid,
     int sep_split,
     int factor)
 {
@@ -201,12 +206,12 @@ static Point compute_snapped_center(
     rel_y = quantize_offset(rel_y, sep_split);
     rel_z = quantize_offset(rel_z, sep_split);
 
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
 
     return Point(
         (base_x + rel_x) * dx + min_x,
@@ -220,7 +225,7 @@ static Point compute_snapped_center(
 
 std::vector<Cube> separate_active_cubes(
     std::vector<Cube> &activeCubes,
-    const UnifiedGrid &grid,
+    const vdc::ScalarGrid &grid,
     float isovalue,
     int sep_dist,
     int sep_split)
@@ -234,7 +239,7 @@ std::vector<Cube> separate_active_cubes(
             grid, cube.indices[0], cube.indices[1], cube.indices[2], isovalue);
 
         int loc[3];
-        int sub_idx = determine_subgrid_index(cube.accurateIsoCrossing, cube, grid, factor, loc);
+        int sub_idx = determine_subgrid_index(cube.accurateIsoCrossing, cube, factor, loc);
         cube.isov_subgrid_index = sub_idx;
     }
 
@@ -251,9 +256,9 @@ std::vector<Cube> separate_active_cubes(
                   return dist_a < dist_b;
               });
 
-    const int refine_nx = factor * (grid.num_cells[0] - 1);
-    const int refine_ny = factor * (grid.num_cells[1] - 1);
-    const int refine_nz = factor * (grid.num_cells[2] - 1);
+    const int refine_nx = factor * (grid_sample_count(grid, 0) - 1);
+    const int refine_ny = factor * (grid_sample_count(grid, 1) - 1);
+    const int refine_nz = factor * (grid_sample_count(grid, 2) - 1);
 
     std::unordered_set<int> selected_indices;
     selected_indices.reserve(activeCubes.size());
@@ -296,7 +301,7 @@ std::vector<Cube> separate_active_cubes(
 
         if (!conflict) {
             int my_idx = linear_cell_index_refined(refined_loc[0], refined_loc[1], refined_loc[2], grid, factor);
-            cube.cubeCenter = compute_snapped_center(cube, grid, sep_split, factor);
+            cube.cubeCenter = compute_snapped_center(cube, sep_split, factor);
             selected_indices.insert(my_idx);
             out.push_back(cube);
         }

@@ -3,7 +3,7 @@
 
 //! @brief Adds dummy points from a facet for Voronoi diagram bounding.
 std::vector<Point> add_dummy_from_facet(const GridFacets &facet,
-                                        const UnifiedGrid &data_grid,
+                                        const vdc::ScalarGrid &data_grid,
                                         double supersample_multiplier)
 {
     std::vector<Point> points;
@@ -19,7 +19,7 @@ std::vector<Point> add_dummy_from_facet(const GridFacets &facet,
 
     // and localSize[] = (maxIndex[i] - minIndex[i] + 1)
     // The grid spacing in each dimension
-    double dx[3] = {data_grid.spacing[0], data_grid.spacing[1], data_grid.spacing[2]};
+    double dx[3] = {1.0, 1.0, 1.0};
 
     // Loop over the 2D slice
     for (int coord1 = 0; coord1 < dim1; coord1++)
@@ -78,7 +78,7 @@ std::vector<Point> add_dummy_from_facet(const GridFacets &facet,
  * @param vdc_param The VdcParam instance containing user input options.
  * @param delaunay_points Output vector for all points (original + dummy).
  */
-static int collect_delaunay_points(UnifiedGrid &grid,
+static int collect_delaunay_points(vdc::ScalarGrid &grid,
                                    const std::vector<std::vector<GridFacets>> &grid_facets,
                                    const std::vector<Point> &activeCubeCenters,
                                    VdcParam &vdc_param,
@@ -138,7 +138,7 @@ static Vertex_handle insert_point_into_delaunay_triangulation(Delaunay &dt,
  * @param vdc_param The VdcParam instance holding user input options.
  * @param activeCubeCenters The list of cube centers of active cubes.
  */
-void construct_delaunay_triangulation(Delaunay &dt, UnifiedGrid &grid, const std::vector<std::vector<GridFacets>> &grid_facets, VdcParam &vdc_param, std::vector<Point> &activeCubeCenters)
+void construct_delaunay_triangulation(Delaunay &dt, vdc::ScalarGrid &grid, const std::vector<std::vector<GridFacets>> &grid_facets, VdcParam &vdc_param, std::vector<Point> &activeCubeCenters)
 {
     TimingStats& timer = TimingStats::getInstance();
 

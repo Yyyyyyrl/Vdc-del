@@ -16,10 +16,24 @@ target_link_libraries(vdc-test-smoke PRIVATE Catch2::Catch2WithMain)
 add_test(NAME unit.smoke COMMAND vdc-test-smoke)
 set_tests_properties(unit.smoke PROPERTIES LABELS unit)
 
+add_executable(vdc-test-scalar-grid unit/test_scalar_grid.cpp)
+target_link_libraries(vdc-test-scalar-grid PRIVATE vdc_core Catch2::Catch2WithMain)
+vdc_configure_target(vdc-test-scalar-grid)
+add_test(NAME unit.scalar_grid COMMAND vdc-test-scalar-grid)
+set_tests_properties(unit.scalar_grid PROPERTIES LABELS unit)
+
 add_executable(vdc-test-triangle-intersection test_triangle_intersection.cpp)
 target_link_libraries(vdc-test-triangle-intersection PRIVATE CGAL::CGAL)
 add_test(NAME unit.triangle_intersection COMMAND vdc-test-triangle-intersection)
 set_tests_properties(unit.triangle_intersection PROPERTIES LABELS unit)
+
+if(TARGET vdc_legacy_pipeline)
+  add_executable(vdc-test-legacy-grid unit/test_legacy_grid.cpp)
+  target_link_libraries(vdc-test-legacy-grid PRIVATE vdc_legacy_pipeline Catch2::Catch2WithMain)
+  vdc_configure_target(vdc-test-legacy-grid)
+  add_test(NAME unit.legacy_grid COMMAND vdc-test-legacy-grid)
+  set_tests_properties(unit.legacy_grid PROPERTIES LABELS unit)
+endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 

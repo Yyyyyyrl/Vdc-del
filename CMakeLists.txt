@@ -28,6 +28,10 @@ set(TEEM_ROOT "" CACHE PATH "Optional Teem installation prefix")
 include(VdcCompilerOptions)
 find_package(CGAL REQUIRED COMPONENTS Core)
 
+add_library(vdc_core STATIC src/grid/scalar_grid.cpp)
+target_include_directories(vdc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+vdc_configure_target(vdc_core)
+
 if(VDC_BUILD_EXTRACTOR)
   find_package(Teem REQUIRED)
 
@@ -51,7 +55,7 @@ if(VDC_BUILD_EXTRACTOR)
     src/vdc_io.cpp
   )
   target_include_directories(vdc_legacy_pipeline PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-  target_link_libraries(vdc_legacy_pipeline PUBLIC CGAL::CGAL Teem::Teem)
+  target_link_libraries(vdc_legacy_pipeline PUBLIC vdc_core CGAL::CGAL Teem::Teem)
   vdc_configure_target(vdc_legacy_pipeline)
 
   add_executable(vdc-del src/vdc_del_main.cpp)

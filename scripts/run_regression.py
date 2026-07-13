@@ -136,6 +136,16 @@ def mesh_invariants(path: pathlib.Path) -> dict[str, Any]:
             "min": [min(point[axis] for point in vertices) for axis in range(3)],
             "max": [max(point[axis] for point in vertices) for axis in range(3)],
         }
+    canonical_vertices = sorted(vertices)
+    canonical_triangles = sorted(
+        tuple(sorted((vertices[a], vertices[b], vertices[c])))
+        for a, b, c in faces
+    )
+    canonical_payload = json.dumps(
+        {"vertices": canonical_vertices, "triangles": canonical_triangles},
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
     return {
         "vertices": len(vertices),
         "triangles": len(faces),
@@ -143,6 +153,7 @@ def mesh_invariants(path: pathlib.Path) -> dict[str, Any]:
         "components": components,
         "euler_characteristic": len(active_vertices) - len(edges) + len(faces),
         "bounds": bounds,
+        "canonical_sha256": hashlib.sha256(canonical_payload).hexdigest(),
     }
 
 
@@ -187,8 +198,12 @@ def run_case(binary: pathlib.Path, fixture_dir: pathlib.Path, case: dict[str, An
 
 def comparable(record: dict[str, Any]) -> dict[str, Any]:
     copy = json.loads(json.dumps(record))
-    for output in copy["outputs"].values():
-        output.pop("sha256", None)
+    for relative, output in copy["outputs"].items():
+        # Delaunay dump facets are an unordered structural artifact. Preserve
+        # the canonical mesh signature but ignore emission ordering. All main
+        # meshes, JSON, text, and trace files remain byte-exact comparisons.
+        if pathlib.PurePosixPath(relative).name.startswith("delv_") and "mesh" in output:
+            output.pop("sha256", None)
     return copy
 
 

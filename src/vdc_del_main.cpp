@@ -65,17 +65,14 @@ int main(int argc, char* argv[]) {
         std::cout << "Loading grid data...\n";
     }
 
-    UnifiedGrid grid = load_nrrd_data(param.file_path);
+    vdc::ScalarGrid grid = load_nrrd_data(param.file_path);
 
     if (!param.terse) {
         std::cout << "  Grid dimensions: "
-                  << grid.num_cells[0] << " x "
-                  << grid.num_cells[1] << " x "
-                  << grid.num_cells[2] << "\n";
-        std::cout << "  Grid spacing: "
-                  << grid.spacing[0] << " x "
-                  << grid.spacing[1] << " x "
-                  << grid.spacing[2] << "\n";
+                  << grid_sample_count(grid, 0) << " x "
+                  << grid_sample_count(grid, 1) << " x "
+                  << grid_sample_count(grid, 2) << "\n";
+        std::cout << "  Grid spacing: 1 x 1 x 1\n";
     }
 
     TimingStats::getInstance().stopTimer("LoadGrid", "Total");
@@ -93,16 +90,16 @@ int main(int argc, char* argv[]) {
 
         if (!param.terse) {
             std::cout << "  New grid dimensions: "
-                      << grid.num_cells[0] << " x "
-                      << grid.num_cells[1] << " x "
-                      << grid.num_cells[2] << "\n";
+                      << grid_sample_count(grid, 0) << " x "
+                      << grid_sample_count(grid, 1) << " x "
+                      << grid_sample_count(grid, 2) << "\n";
         }
 
         TimingStats::getInstance().stopTimer("Supersample", "Total");
     }
 
-    if (grid.boundary_crosses_isovalue(param.isovalue)) {
-        grid.zero_boundary_shell();
+    if (boundary_crosses_isovalue(grid, param.isovalue)) {
+        zero_boundary_shell(grid);
         if (!param.terse) {
             std::cout << "[INFO] Clamped boundary voxels to minimum scalar value.\n";
         }
@@ -286,7 +283,9 @@ int main(int argc, char* argv[]) {
             param.out_delv_has_bbox,
             param.out_delv_bbox_min,
             param.out_delv_bbox_max,
-            {grid.physical_spacing[0], grid.physical_spacing[1], grid.physical_spacing[2]});
+            {grid_physical_spacing(grid, 0),
+             grid_physical_spacing(grid, 1),
+             grid_physical_spacing(grid, 2)});
     }
 
     // ========================================================================
@@ -442,7 +441,10 @@ int main(int argc, char* argv[]) {
     generate_isosurface_triangles(dt, iso_surface);
 
     // Set vertex scale from physical spacing for correct output with non-uniform grids
-    iso_surface.vertex_scale = {grid.physical_spacing[0], grid.physical_spacing[1], grid.physical_spacing[2]};
+    iso_surface.vertex_scale = {
+        grid_physical_spacing(grid, 0),
+        grid_physical_spacing(grid, 1),
+        grid_physical_spacing(grid, 2)};
 
     if (!param.dump_isovertex_map.empty()) {
         vdc_debug::dump_isovertex_map_txt(param.dump_isovertex_map, iso_surface);

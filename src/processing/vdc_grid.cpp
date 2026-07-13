@@ -4,55 +4,37 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
+#include <utility>
 
+namespace {
 
-//! Constructor for UnifiedGrid
-UnifiedGrid::UnifiedGrid(int nx, int ny, int nz, float dx, float dy, float dz, float min_x, float min_y, float min_z)
-    : num_cells{nx, ny, nz},
-      spacing{dx, dy, dz},
-      physical_spacing{dx, dy, dz},
-      min_coord{min_x, min_y, min_z},
-      max_coord{0.0f, 0.0f, 0.0f}
+int supersampled_axis_count(std::size_t sample_count, int factor)
 {
-    update_bounds();
-    flat_data.resize(num_cells[0] * num_cells[1] * num_cells[2], 0.0f);
-    data.resize(num_cells[0], std::vector<std::vector<float>>(num_cells[1], std::vector<float>(num_cells[2], 0.0f)));
-}
-
-// Retrieve a scalar value from the grid
-float UnifiedGrid::get_value(int x, int y, int z) const
-{
-    if (x < 0 || x >= num_cells[0] || y < 0 || y >= num_cells[1] || z < 0 || z >= num_cells[2])
-        return 0.0f;
-    return data[x][y][z];
-}
-
-// Set a scalar value in the grid
-void UnifiedGrid::set_value(int x, int y, int z, float value)
-{
-    if (x >= 0 && x < num_cells[0] && y >= 0 && y < num_cells[1] && z >= 0 && z < num_cells[2])
-    {
-        data[x][y][z] = value;
-        flat_data[z * num_cells[0] * num_cells[1] + y * num_cells[0] + x] = value;
+    if (factor <= 0) {
+        throw std::invalid_argument("Supersampling factor must be positive");
     }
+    const std::size_t cell_count = sample_count - 1;
+    const std::size_t maximum = static_cast<std::size_t>(std::numeric_limits<int>::max());
+    if (cell_count > (maximum - 1) / static_cast<std::size_t>(factor)) {
+        throw std::overflow_error("Supersampled grid dimension exceeds int range");
+    }
+    return static_cast<int>(cell_count * static_cast<std::size_t>(factor) + 1);
 }
 
-
-// Convert point to grid index
-std::tuple<int, int, int> UnifiedGrid::point_to_grid_index(const Point &point) const
+std::size_t checked_storage_size(int nx, int ny, int nz)
 {
-    int x = static_cast<int>((point.x() - min_coord[0]) / spacing[0]);
-    int y = static_cast<int>((point.y() - min_coord[1]) / spacing[1]);
-    int z = static_cast<int>((point.z() - min_coord[2]) / spacing[2]);
-    return {x, y, z};
+    const std::size_t x = static_cast<std::size_t>(nx);
+    const std::size_t y = static_cast<std::size_t>(ny);
+    const std::size_t z = static_cast<std::size_t>(nz);
+    if (x > std::numeric_limits<std::size_t>::max() / y ||
+        x * y > std::numeric_limits<std::size_t>::max() / z) {
+        throw std::overflow_error("Grid storage size overflows size_t");
+    }
+    return x * y * z;
 }
 
-// Get scalar value at a point using trilinear interpolation
-float UnifiedGrid::get_scalar_value_at_point(const Point &point) const
-{
-    return trilinear_interpolate(point, *this);
-}
-
+} // namespace
 
 //! @brief Constructor for the GridFacets structure.
 GridFacets::GridFacets(int d, int s, const int minIdx[DIM3], const int maxIdx[DIM3])
@@ -74,19 +56,28 @@ GridFacets::GridFacets(int d, int s, const int minIdx[DIM3], const int maxIdx[DI
     axis_size[1] = localSize[axis_dir[1]];
 
     //! Allocate flags for the facet, initialized to `false`.
-    cube_flag.resize(axis_size[0] * axis_size[1], false);
+    if (axis_size[0] < 0 || axis_size[1] < 0) {
+        throw std::invalid_argument("Grid facet extent must be nonnegative");
+    }
+    const std::size_t first_size = static_cast<std::size_t>(axis_size[0]);
+    const std::size_t second_size = static_cast<std::size_t>(axis_size[1]);
+    if (first_size != 0 &&
+        second_size > std::numeric_limits<std::size_t>::max() / first_size) {
+        throw std::overflow_error("Grid facet storage size overflows size_t");
+    }
+    cube_flag.resize(first_size * second_size, 0);
 }
 
 //! @brief Set the flag for a particular `(coord0, coord1)` in the facet.
 void GridFacets::SetFlag(int coord0, int coord1, bool flag)
 {
-    cube_flag[index(coord0, coord1)] = flag;
+    cube_flag[static_cast<std::size_t>(index(coord0, coord1))] = flag ? 1U : 0U;
 }
 
 //! @brief Get the flag for a particular `(coord0, coord1)` in the facet.
 bool GridFacets::CubeFlag(int coord0, int coord1) const
 {
-    return cube_flag[index(coord0, coord1)];
+    return cube_flag[static_cast<std::size_t>(index(coord0, coord1))] != 0;
 }
 
 //! @brief Convert a 2D coordinate `(coord0, coord1)` to a linear index.
@@ -95,69 +86,36 @@ int GridFacets::index(int coord0, int coord1) const
     return coord1 * axis_size[0] + coord0;
 }
 
-// Print grid metadata and data
-void UnifiedGrid::print_grid() const
+void zero_boundary_shell(vdc::ScalarGrid& grid)
 {
-    const int nx = num_cells[0];
-    const int ny = num_cells[1];
-    const int nz = num_cells[2];
-    const float dx = spacing[0];
-    const float dy = spacing[1];
-    const float dz = spacing[2];
-    std::cout << "Unified Grid Information:\n";
-    std::cout << "Dimensions: " << nx << "x" << ny << "x" << nz << "\n";
-    std::cout << "Internal spacing (grid units): dx=" << dx << ", dy=" << dy << ", dz=" << dz << "\n";
-    std::cout << "Physical spacing: dx=" << physical_spacing[0] << ", dy=" << physical_spacing[1] << ", dz=" << physical_spacing[2] << "\n";
-    std::cout << "Bounds (grid units): [" << min_coord[0] << ", " << max_coord[0] << "] x [" << min_coord[1] << ", " << max_coord[1] << "] x [" << min_coord[2] << ", " << max_coord[2] << "]\n";
-    const float phys_max_x = min_coord[0] + (nx - 1) * physical_spacing[0];
-    const float phys_max_y = min_coord[1] + (ny - 1) * physical_spacing[1];
-    const float phys_max_z = min_coord[2] + (nz - 1) * physical_spacing[2];
-    std::cout << "Bounds (physical): [" << min_coord[0] << ", " << phys_max_x << "] x [" << min_coord[1] << ", " << phys_max_y << "] x [" << min_coord[2] << ", " << phys_max_z << "]\n\n";
-    std::cout << "Data:\n";
-    for (int z = 0; z < nz; ++z)
-    {
-        std::cout << "Slice z = " << z << ":\n";
-        for (int y = 0; y < ny; ++y)
-        {
-            for (int x = 0; x < nx; ++x)
-                std::cout << std::setw(8) << data[x][y][z] << " ";
-            std::cout << "\n";
-        }
-        std::cout << "\n";
-    }
-}
-
-void UnifiedGrid::update_bounds()
-{
-    for (int d = 0; d < DIM3; ++d)
-    {
-        max_coord[d] = min_coord[d] + (num_cells[d] - 1) * spacing[d];
-    }
-}
-
-void UnifiedGrid::force_unit_spacing()
-{
-    spacing[0] = spacing[1] = spacing[2] = 1.0f;
-    update_bounds();
-}
-
-void UnifiedGrid::zero_boundary_shell()
-{
-    const int nx = num_cells[0];
-    const int ny = num_cells[1];
-    const int nz = num_cells[2];
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
     if (nx <= 0 || ny <= 0 || nz <= 0)
         return;
 
-    const float fill_value = flat_data.empty()
-                                 ? 0.0f
-                                 : *std::min_element(flat_data.begin(), flat_data.end());
+    float fill_value = std::numeric_limits<float>::infinity();
+    for (int z = 0; z < nz; ++z) {
+        for (int y = 0; y < ny; ++y) {
+            for (int x = 0; x < nx; ++x) {
+                fill_value = std::min(
+                    fill_value,
+                    grid.value_unchecked(
+                        static_cast<std::size_t>(x),
+                        static_cast<std::size_t>(y),
+                        static_cast<std::size_t>(z)));
+            }
+        }
+    }
 
     auto assign = [&](int x, int y, int z) {
         if (x < 0 || x >= nx || y < 0 || y >= ny || z < 0 || z >= nz)
             return;
-        data[x][y][z] = fill_value;
-        flat_data[z * nx * ny + y * nx + x] = fill_value;
+        (void)grid.set_value(
+            static_cast<std::size_t>(x),
+            static_cast<std::size_t>(y),
+            static_cast<std::size_t>(z),
+            fill_value);
     };
 
     for (int x = 0; x < nx; ++x)
@@ -188,11 +146,11 @@ void UnifiedGrid::zero_boundary_shell()
     }
 }
 
-bool UnifiedGrid::boundary_crosses_isovalue(float isovalue) const
+bool boundary_crosses_isovalue(const vdc::ScalarGrid& grid, float isovalue)
 {
-    const int nx = num_cells[0];
-    const int ny = num_cells[1];
-    const int nz = num_cells[2];
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
     if (nx <= 0 || ny <= 0 || nz <= 0)
         return false;
 
@@ -203,7 +161,10 @@ bool UnifiedGrid::boundary_crosses_isovalue(float isovalue) const
     {
         if (x < 0 || x >= nx || y < 0 || y >= ny || z < 0 || z >= nz)
             return;
-        float val = data[x][y][z];
+        const float val = grid.value_unchecked(
+            static_cast<std::size_t>(x),
+            static_cast<std::size_t>(y),
+            static_cast<std::size_t>(z));
         boundary_min = std::min(boundary_min, val);
         boundary_max = std::max(boundary_max, val);
     };
@@ -260,7 +221,7 @@ std::vector<float> convert_to_float_vector(T *data_ptr, size_t total_size)
 }
 
 // Load NRRD data
-UnifiedGrid load_nrrd_data(const std::string &file_path)
+vdc::ScalarGrid load_nrrd_data(const std::string &file_path)
 {
     TimingStats& timer = TimingStats::getInstance();
     timer.startTimer("Load NRRD file", "1. Load Data and Grid Formation");
@@ -276,9 +237,9 @@ UnifiedGrid load_nrrd_data(const std::string &file_path)
     }
 
     size_t total_size = nrrdElementNumber(nrrd);
-    int nx = nrrd->axis[0].size;
-    int ny = nrrd->axis[1].size;
-    int nz = nrrd->axis[2].size;
+    const std::size_t nx = nrrd->axis[0].size;
+    const std::size_t ny = nrrd->axis[1].size;
+    const std::size_t nz = nrrd->axis[2].size;
     auto sanitize_spacing = [](double spacing) -> float {
         if (!std::isfinite(spacing) || spacing <= 0.0)
             return 1.0f;
@@ -288,26 +249,25 @@ UnifiedGrid load_nrrd_data(const std::string &file_path)
     float dx = sanitize_spacing(nrrd->axis[0].spacing);
     float dy = sanitize_spacing(nrrd->axis[1].spacing);
     float dz = sanitize_spacing(nrrd->axis[2].spacing);
-    float min_x = 0.0f, min_y = 0.0f, min_z = 0.0f;
     timer.stopTimer("Load NRRD file", "1. Load Data and Grid Formation");
 
     timer.startTimer("Grid initialization", "1. Load Data and Grid Formation");
-    UnifiedGrid grid(nx, ny, nz, dx, dy, dz, min_x, min_y, min_z);
+    std::vector<float> values;
 
     if (nrrd->type == nrrdTypeFloat)
     {
         float *data_ptr = static_cast<float *>(nrrd->data);
-        grid.flat_data = std::vector<float>(data_ptr, data_ptr + total_size);
+        values = std::vector<float>(data_ptr, data_ptr + total_size);
     }
     else if (nrrd->type == nrrdTypeUChar)
     {
         unsigned char *data_ptr = static_cast<unsigned char *>(nrrd->data);
-        grid.flat_data = convert_to_float_vector(data_ptr, total_size);
+        values = convert_to_float_vector(data_ptr, total_size);
     }
     else if (nrrd->type == nrrdTypeUShort)
     {
         unsigned short *data_ptr = static_cast<unsigned short *>(nrrd->data);
-        grid.flat_data = convert_to_float_vector(data_ptr, total_size);
+        values = convert_to_float_vector(data_ptr, total_size);
     }
     else
     {
@@ -316,60 +276,62 @@ UnifiedGrid load_nrrd_data(const std::string &file_path)
         exit(1);
     }
 
-    // Populate 3D data array
-    for (int z = 0; z < nz; ++z)
-        for (int y = 0; y < ny; ++y)
-            for (int x = 0; x < nx; ++x)
-                grid.data[x][y][z] = grid.flat_data[z * nx * ny + y * nx + x];
-
     nrrdNuke(nrrd);
 
-    grid.force_unit_spacing();
+    vdc::ScalarGrid grid(
+        vdc::GridShape{{
+            nx,
+            ny,
+            nz}},
+        vdc::GridTransform{{0.0, 0.0, 0.0}, {dx, dy, dz}},
+        std::move(values));
     timer.stopTimer("Grid initialization", "1. Load Data and Grid Formation");
 
-    const int grid_nx = grid.num_cells[0];
-    const int grid_ny = grid.num_cells[1];
-    const int grid_nz = grid.num_cells[2];
-    const float phys_max_x = grid.min_coord[0] + (grid_nx - 1) * grid.physical_spacing[0];
-    const float phys_max_y = grid.min_coord[1] + (grid_ny - 1) * grid.physical_spacing[1];
-    const float phys_max_z = grid.min_coord[2] + (grid_nz - 1) * grid.physical_spacing[2];
+    const int grid_nx = grid_sample_count(grid, 0);
+    const int grid_ny = grid_sample_count(grid, 1);
+    const int grid_nz = grid_sample_count(grid, 2);
+    const float phys_max_x = (grid_nx - 1) * grid_physical_spacing(grid, 0);
+    const float phys_max_y = (grid_ny - 1) * grid_physical_spacing(grid, 1);
+    const float phys_max_z = (grid_nz - 1) * grid_physical_spacing(grid, 2);
 
     if (indicator) {
         std::cout << "Grid dimensions: " << grid_nx << "x" << grid_ny << "x" << grid_nz << "\n";
-        std::cout << "Physical spacing: dx=" << grid.physical_spacing[0]
-                  << ", dy=" << grid.physical_spacing[1]
-                  << ", dz=" << grid.physical_spacing[2] << "\n";
-        std::cout << "Internal spacing (grid units): dx=" << grid.spacing[0]
-                  << ", dy=" << grid.spacing[1]
-                  << ", dz=" << grid.spacing[2] << "\n";
-        std::cout << "Bounds (grid units): [" << grid.min_coord[0] << ", " << grid.max_coord[0] << "] x ["
-                  << grid.min_coord[1] << ", " << grid.max_coord[1] << "] x ["
-                  << grid.min_coord[2] << ", " << grid.max_coord[2] << "]\n";
-        std::cout << "Bounds (physical): [" << grid.min_coord[0] << ", " << phys_max_x << "] x ["
-                  << grid.min_coord[1] << ", " << phys_max_y << "] x ["
-                  << grid.min_coord[2] << ", " << phys_max_z << "]\n";
+        std::cout << "Physical spacing: dx=" << grid_physical_spacing(grid, 0)
+                  << ", dy=" << grid_physical_spacing(grid, 1)
+                  << ", dz=" << grid_physical_spacing(grid, 2) << "\n";
+        std::cout << "Internal spacing (grid units): dx=1, dy=1, dz=1\n";
+        std::cout << "Bounds (grid units): [0, " << grid_index_max(grid, 0) << "] x [0, "
+                  << grid_index_max(grid, 1) << "] x [0, " << grid_index_max(grid, 2) << "]\n";
+        std::cout << "Bounds (physical): [0, " << phys_max_x << "] x [0, "
+                  << phys_max_y << "] x [0, " << phys_max_z << "]\n";
     }
 
     return grid;
 }
 
 // Supersample grid
-UnifiedGrid supersample_grid(const UnifiedGrid &grid, int n)
+vdc::ScalarGrid supersample_grid(const vdc::ScalarGrid &grid, int n)
 {
     TimingStats& timer = TimingStats::getInstance();
     timer.startTimer("Supersample", "1. Load Data and Grid Formation");
 
-    const int grid_nx = grid.num_cells[0];
-    const int grid_ny = grid.num_cells[1];
-    const int grid_nz = grid.num_cells[2];
-    int nx2 = grid_nx * n - (n - 1);
-    int ny2 = grid_ny * n - (n - 1);
-    int nz2 = grid_nz * n - (n - 1);
-    float dx2 = grid.physical_spacing[0] / n;
-    float dy2 = grid.physical_spacing[1] / n;
-    float dz2 = grid.physical_spacing[2] / n;
+    const int grid_nx = grid_sample_count(grid, 0);
+    const int grid_ny = grid_sample_count(grid, 1);
+    const int grid_nz = grid_sample_count(grid, 2);
+    int nx2 = supersampled_axis_count(grid.shape().sample_counts[0], n);
+    int ny2 = supersampled_axis_count(grid.shape().sample_counts[1], n);
+    int nz2 = supersampled_axis_count(grid.shape().sample_counts[2], n);
+    float dx2 = grid_physical_spacing(grid, 0) / n;
+    float dy2 = grid_physical_spacing(grid, 1) / n;
+    float dz2 = grid_physical_spacing(grid, 2) / n;
 
-    UnifiedGrid new_grid(nx2, ny2, nz2, dx2, dy2, dz2, grid.min_coord[0], grid.min_coord[1], grid.min_coord[2]);
+    vdc::ScalarGrid new_grid(
+        vdc::GridShape{{
+            static_cast<std::size_t>(nx2),
+            static_cast<std::size_t>(ny2),
+            static_cast<std::size_t>(nz2)}},
+        vdc::GridTransform{grid.transform().origin, {dx2, dy2, dz2}},
+        std::vector<float>(checked_storage_size(nx2, ny2, nz2), 0.0F));
 
     for (int z = 0; z < nz2; ++z)
     {
@@ -377,16 +339,19 @@ UnifiedGrid supersample_grid(const UnifiedGrid &grid, int n)
         {
             for (int x = 0; x < nx2; ++x)
             {
-                float px = grid.min_coord[0] + (static_cast<float>(x) / n) * grid.spacing[0];
-                float py = grid.min_coord[1] + (static_cast<float>(y) / n) * grid.spacing[1];
-                float pz = grid.min_coord[2] + (static_cast<float>(z) / n) * grid.spacing[2];
+                float px = static_cast<float>(x) / n;
+                float py = static_cast<float>(y) / n;
+                float pz = static_cast<float>(z) / n;
                 float value = trilinear_interpolate(Point(px, py, pz), grid);
-                new_grid.set_value(x, y, z, value);
+                (void)new_grid.set_value(
+                    static_cast<std::size_t>(x),
+                    static_cast<std::size_t>(y),
+                    static_cast<std::size_t>(z),
+                    value);
             }
         }
     }
 
-    new_grid.force_unit_spacing();
     timer.stopTimer("Supersample", "1. Load Data and Grid Formation");
 
     return new_grid;
@@ -394,15 +359,25 @@ UnifiedGrid supersample_grid(const UnifiedGrid &grid, int n)
 
 
 // Check if cube is active
-bool is_cube_active(const UnifiedGrid &grid, int x, int y, int z, float isovalue)
+bool is_cube_active(const vdc::ScalarGrid &grid, int x, int y, int z, float isovalue)
 {
+    if (x < 0 || y < 0 || z < 0 ||
+        x + 1 >= grid_sample_count(grid, 0) ||
+        y + 1 >= grid_sample_count(grid, 1) ||
+        z + 1 >= grid_sample_count(grid, 2)) {
+        throw std::out_of_range("Active-cube index is outside the grid cell range");
+    }
+
     static const std::vector<std::tuple<int,int,int>> vertex_offsets = {
         {0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
         {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}
     };
 
     auto get_value = [&](int dx, int dy, int dz) -> float {
-        return grid.get_value(x + dx, y + dy, z + dz);
+        return grid.value_unchecked(
+            static_cast<std::size_t>(x + dx),
+            static_cast<std::size_t>(y + dy),
+            static_cast<std::size_t>(z + dz));
     };
 
     float val0 = get_value(0, 0, 0);
@@ -420,17 +395,17 @@ bool is_cube_active(const UnifiedGrid &grid, int x, int y, int z, float isovalue
 }
 
 // Adjust points outside grid bounds
-Point adjust_outside_bound_points(const Point &p, const UnifiedGrid &grid, const Point &v1, const Point &v2)
+Point adjust_outside_bound_points(const Point &p, const vdc::ScalarGrid &grid, const Point &v1, const Point &v2)
 {
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const int nx = grid.num_cells[0];
-    const int ny = grid.num_cells[1];
-    const int nz = grid.num_cells[2];
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
 
     float gx = (p.x() - min_x) / dx;
     float gy = (p.y() - min_y) / dy;
@@ -466,7 +441,7 @@ Point adjust_outside_bound_points(const Point &p, const UnifiedGrid &grid, const
 // Returns the centroid of edge/isovalue intersections (fallback: cube center).
 // Note: The Delaunay site can still be chosen independently (e.g., cube center
 // vs iso-crossing) via higher-level options such as `-position_delv_on_isov`.
-Point compute_iso_crossing_point(const UnifiedGrid &grid, int i, int j, int k, float isovalue)
+Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int k, float isovalue)
 {
     static const int cubeVertices[8][3] = {
         {0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
@@ -478,12 +453,12 @@ Point compute_iso_crossing_point(const UnifiedGrid &grid, int i, int j, int k, f
         {0, 4}, {1, 5}, {2, 6}, {3, 7}
     };
 
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
 
     const float base_x = i * dx + min_x;
     const float base_y = j * dy + min_y;
@@ -497,10 +472,10 @@ Point compute_iso_crossing_point(const UnifiedGrid &grid, int i, int j, int k, f
             base_x + cubeVertices[v][0] * dx,
             base_y + cubeVertices[v][1] * dy,
             base_z + cubeVertices[v][2] * dz);
-        scalarValues[v] = grid.get_value(
-            i + cubeVertices[v][0],
-            j + cubeVertices[v][1],
-            k + cubeVertices[v][2]);
+        scalarValues[v] = grid.value_unchecked(
+            static_cast<std::size_t>(i + cubeVertices[v][0]),
+            static_cast<std::size_t>(j + cubeVertices[v][1]),
+            static_cast<std::size_t>(k + cubeVertices[v][2]));
     }
 
     std::vector<Point> intersectionPoints;
@@ -538,17 +513,17 @@ Point compute_iso_crossing_point(const UnifiedGrid &grid, int i, int j, int k, f
 }
 
 // Find active cubes
-void find_active_cubes(const UnifiedGrid &grid, float isovalue, std::vector<Cube> &cubes)
+void find_active_cubes(const vdc::ScalarGrid &grid, float isovalue, std::vector<Cube> &cubes)
 {
-    const int nx = grid.num_cells[0];
-    const int ny = grid.num_cells[1];
-    const int nz = grid.num_cells[2];
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
     cubes.clear();
     for (int i = 0; i < nx - 1; ++i)
     {
@@ -571,17 +546,17 @@ void find_active_cubes(const UnifiedGrid &grid, float isovalue, std::vector<Cube
 
 
 // Load grid points
-std::vector<Point> load_grid_points(const UnifiedGrid &grid)
+std::vector<Point> load_grid_points(const vdc::ScalarGrid &grid)
 {
-    const int nx = grid.num_cells[0];
-    const int ny = grid.num_cells[1];
-    const int nz = grid.num_cells[2];
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
     std::vector<Point> points;
     points.reserve(static_cast<size_t>(nx) * ny * nz);
     for (int i = 0; i < nx; ++i)
@@ -592,15 +567,15 @@ std::vector<Point> load_grid_points(const UnifiedGrid &grid)
 }
 
 // Check if point is inside grid
-bool is_point_inside_grid(const Point &p, const UnifiedGrid &grid)
+bool is_point_inside_grid(const Point &p, const vdc::ScalarGrid &grid)
 {
-    return (p.x() >= grid.min_coord[0] && p.x() <= grid.max_coord[0] &&
-            p.y() >= grid.min_coord[1] && p.y() <= grid.max_coord[1] &&
-            p.z() >= grid.min_coord[2] && p.z() <= grid.max_coord[2]);
+    return (p.x() >= 0.0 && p.x() <= grid_index_max(grid, 0) &&
+            p.y() >= 0.0 && p.y() <= grid_index_max(grid, 1) &&
+            p.z() >= 0.0 && p.z() <= grid_index_max(grid, 2));
 }
 
 // Interpolate along an edge
-Point interpolate(const Point &p1, const Point &p2, float val1, float val2, float isovalue, const UnifiedGrid &grid)
+Point interpolate(const Point &p1, const Point &p2, float val1, float val2, float isovalue, const vdc::ScalarGrid &grid)
 {
     if (std::abs(val1 - val2) < 1e-6)
         return p1;
@@ -611,17 +586,17 @@ Point interpolate(const Point &p1, const Point &p2, float val1, float val2, floa
 }
 
 // Trilinear interpolation
-float trilinear_interpolate(const Point &p, const UnifiedGrid &grid)
+float trilinear_interpolate(const Point &p, const vdc::ScalarGrid &grid)
 {
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const int nx = grid.num_cells[0];
-    const int ny = grid.num_cells[1];
-    const int nz = grid.num_cells[2];
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
 
     float gx = (p.x() - min_x) / dx;
     float gy = (p.y() - min_y) / dy;
@@ -641,14 +616,14 @@ float trilinear_interpolate(const Point &p, const UnifiedGrid &grid)
     float yd = gy - y0;
     float zd = gz - z0;
 
-    float c000 = grid.get_value(x0, y0, z0);
-    float c001 = grid.get_value(x0, y0, z1);
-    float c010 = grid.get_value(x0, y1, z0);
-    float c011 = grid.get_value(x0, y1, z1);
-    float c100 = grid.get_value(x1, y0, z0);
-    float c101 = grid.get_value(x1, y0, z1);
-    float c110 = grid.get_value(x1, y1, z0);
-    float c111 = grid.get_value(x1, y1, z1);
+    float c000 = grid.value_unchecked(x0, y0, z0);
+    float c001 = grid.value_unchecked(x0, y0, z1);
+    float c010 = grid.value_unchecked(x0, y1, z0);
+    float c011 = grid.value_unchecked(x0, y1, z1);
+    float c100 = grid.value_unchecked(x1, y0, z0);
+    float c101 = grid.value_unchecked(x1, y0, z1);
+    float c110 = grid.value_unchecked(x1, y1, z0);
+    float c111 = grid.value_unchecked(x1, y1, z1);
 
     float c00 = c000 * (1 - zd) + c001 * zd;
     float c01 = c010 * (1 - zd) + c011 * zd;
@@ -731,7 +706,7 @@ std::vector<std::vector<GridFacets>> create_grid_facets(const std::vector<Cube> 
 
 
 // Check if two cubes are adjacent in grid space
-bool is_adjacent(const Cube &cubeA, const Cube &cubeB, const UnifiedGrid &grid)
+bool is_adjacent(const Cube &cubeA, const Cube &cubeB, const vdc::ScalarGrid &grid)
 {
     int di = std::abs(cubeA.indices[0] - cubeB.indices[0]);
     int dj = std::abs(cubeA.indices[1] - cubeB.indices[1]);
@@ -740,16 +715,16 @@ bool is_adjacent(const Cube &cubeA, const Cube &cubeB, const UnifiedGrid &grid)
 }
 
 // Calculate unique cube index
-int get_cube_index(const Point &repVertex, const UnifiedGrid &grid)
+int get_cube_index(const Point &repVertex, const vdc::ScalarGrid &grid)
 {
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const int nx = grid.num_cells[0];
-    const int ny = grid.num_cells[1];
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
     int i = static_cast<int>((repVertex.x() - min_x) / dx);
     int j = static_cast<int>((repVertex.y() - min_y) / dy);
     int k = static_cast<int>((repVertex.z() - min_z) / dz);
@@ -757,18 +732,18 @@ int get_cube_index(const Point &repVertex, const UnifiedGrid &grid)
 }
 
 // Find neighbor indices
-std::vector<int> find_neighbor_indices(const Point &repVertex, const UnifiedGrid &grid)
+std::vector<int> find_neighbor_indices(const Point &repVertex, const vdc::ScalarGrid &grid)
 {
     std::vector<int> neighbors;
-    const float min_x = grid.min_coord[0];
-    const float min_y = grid.min_coord[1];
-    const float min_z = grid.min_coord[2];
-    const float dx = grid.spacing[0];
-    const float dy = grid.spacing[1];
-    const float dz = grid.spacing[2];
-    const int nx = grid.num_cells[0];
-    const int ny = grid.num_cells[1];
-    const int nz = grid.num_cells[2];
+    const float min_x = 0.0F;
+    const float min_y = 0.0F;
+    const float min_z = 0.0F;
+    const float dx = 1.0F;
+    const float dy = 1.0F;
+    const float dz = 1.0F;
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
     int i = static_cast<int>((repVertex.x() - min_x) / dx);
     int j = static_cast<int>((repVertex.y() - min_y) / dy);
     int k = static_cast<int>((repVertex.z() - min_z) / dz);

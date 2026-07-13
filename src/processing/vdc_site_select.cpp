@@ -15,7 +15,7 @@ namespace {
  */
 class SepDistBuckets {
 public:
-    SepDistBuckets(const UnifiedGrid &grid, double sep_dist,
+    SepDistBuckets(const vdc::ScalarGrid &grid, double sep_dist,
                    const std::vector<SepRegion> &regions)
         : grid_(grid), sep_dist_(sep_dist), regions_(regions)
     {
@@ -28,9 +28,9 @@ public:
             if (r.sep_dist > max_sep) max_sep = r.sep_dist;
         }
         for (int a = 0; a < 3; ++a) {
-            const double phys = grid_.physical_spacing[a];
-            scale_[a] = (phys > 0.0) ? phys / grid_.spacing[a] : 1.0;
-            const double cell_phys = grid_.spacing[a] * scale_[a];
+            const double phys = grid_physical_spacing(grid_, static_cast<std::size_t>(a));
+            scale_[a] = (phys > 0.0) ? phys : 1.0;
+            const double cell_phys = scale_[a];
             ring_[a] = static_cast<int>(std::ceil(max_sep / cell_phys));
             if (ring_[a] < 1) ring_[a] = 1;
         }
@@ -93,7 +93,7 @@ private:
     {
         const double c[3] = {p.x(), p.y(), p.z()};
         for (int a = 0; a < 3; ++a) {
-            ci[a] = static_cast<int>(std::floor((c[a] - grid_.min_coord[a]) / grid_.spacing[a]));
+            ci[a] = static_cast<int>(std::floor(c[a]));
         }
     }
 
@@ -106,7 +106,7 @@ private:
                (static_cast<uint64_t>(k) + off);
     }
 
-    const UnifiedGrid &grid_;
+    const vdc::ScalarGrid &grid_;
     double sep_dist_;
     std::vector<SepRegion> regions_;
     double scale_[3];
@@ -118,12 +118,15 @@ private:
 struct CubeCorners {
     double v[2][2][2];
 
-    CubeCorners(const UnifiedGrid &grid, int i, int j, int k)
+    CubeCorners(const vdc::ScalarGrid &grid, int i, int j, int k)
     {
         for (int a = 0; a < 2; ++a)
             for (int b = 0; b < 2; ++b)
                 for (int c = 0; c < 2; ++c)
-                    v[a][b][c] = grid.get_value(i + a, j + b, k + c);
+                    v[a][b][c] = grid.value_unchecked(
+                        static_cast<std::size_t>(i + a),
+                        static_cast<std::size_t>(j + b),
+                        static_cast<std::size_t>(k + c));
     }
 
     //! @brief Trilinear interpolation at fractional offsets in [0,1]^3.
@@ -140,7 +143,7 @@ struct CubeCorners {
 };
 
 struct SelectionContext {
-    const UnifiedGrid &grid;
+    const vdc::ScalarGrid &grid;
     float isovalue;
     int segments; // subdiv + 1 segments per cube axis
     SepDistBuckets buckets;
@@ -148,13 +151,10 @@ struct SelectionContext {
 };
 
 //! @brief World position of subdivision vertex (a,b,c) of cube (i,j,k).
-Point subvertex_position(const UnifiedGrid &grid, int i, int j, int k,
-                         int a, int b, int c, int segments)
+Point subvertex_position(int i, int j, int k, int a, int b, int c, int segments)
 {
     const double n = static_cast<double>(segments);
-    return Point((i + a / n) * grid.spacing[0] + grid.min_coord[0],
-                 (j + b / n) * grid.spacing[1] + grid.min_coord[1],
-                 (k + c / n) * grid.spacing[2] + grid.min_coord[2]);
+    return Point(i + a / n, j + b / n, k + c / n);
 }
 
 //! @brief Test one (sub)edge; if bipolar, add the isosurface intersection when separated.
@@ -172,8 +172,8 @@ void process_subedge(SelectionContext &ctx, const CubeCorners &corners,
     ctx.stats.bipolar_edges++;
 
     const double t = (ctx.isovalue - s0) / (s1 - s0);
-    const Point p0 = subvertex_position(ctx.grid, i, j, k, a0, b0, c0, ctx.segments);
-    const Point p1 = subvertex_position(ctx.grid, i, j, k, a1, b1, c1, ctx.segments);
+    const Point p0 = subvertex_position(i, j, k, a0, b0, c0, ctx.segments);
+    const Point p1 = subvertex_position(i, j, k, a1, b1, c1, ctx.segments);
     const Point p(p0.x() + t * (p1.x() - p0.x()),
                   p0.y() + t * (p1.y() - p0.y()),
                   p0.z() + t * (p1.z() - p0.z()));
@@ -227,7 +227,7 @@ void process_boundary_facet(SelectionContext &ctx, const CubeCorners &corners,
 } // namespace
 
 std::vector<Point> select_sites_max_sep(
-    const UnifiedGrid &grid,
+    const vdc::ScalarGrid &grid,
     const std::vector<Cube> &activeCubes,
     float isovalue,
     double sep_dist,
@@ -246,9 +246,9 @@ std::vector<Point> select_sites_max_sep(
     for (const Cube &cube : activeCubes) {
         const int idx[3] = {cube.indices[0], cube.indices[1], cube.indices[2]};
         const bool on_boundary =
-            idx[0] == 0 || idx[0] == grid.num_cells[0] - 2 ||
-            idx[1] == 0 || idx[1] == grid.num_cells[1] - 2 ||
-            idx[2] == 0 || idx[2] == grid.num_cells[2] - 2;
+            idx[0] == 0 || idx[0] == grid_sample_count(grid, 0) - 2 ||
+            idx[1] == 0 || idx[1] == grid_sample_count(grid, 1) - 2 ||
+            idx[2] == 0 || idx[2] == grid_sample_count(grid, 2) - 2;
         if (!on_boundary) continue;
 
         const CubeCorners corners(grid, idx[0], idx[1], idx[2]);
@@ -256,7 +256,7 @@ std::vector<Point> select_sites_max_sep(
             if (idx[d] == 0) {
                 process_boundary_facet(ctx, corners, idx[0], idx[1], idx[2], d, 0, selected);
             }
-            if (idx[d] == grid.num_cells[d] - 2) {
+            if (idx[d] == grid_sample_count(grid, static_cast<std::size_t>(d)) - 2) {
                 process_boundary_facet(ctx, corners, idx[0], idx[1], idx[2], d, 1, selected);
             }
         }

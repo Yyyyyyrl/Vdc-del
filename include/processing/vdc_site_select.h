@@ -57,7 +57,7 @@ struct SepRegion {
  * @return Selected sites (boundary-pass points first)
  */
 std::vector<Point> select_sites_max_sep(
-    const UnifiedGrid &grid,
+    const vdc::ScalarGrid &grid,
     const std::vector<Cube> &activeCubes,
     float isovalue,
     double sep_dist,

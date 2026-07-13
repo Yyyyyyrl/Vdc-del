@@ -23,7 +23,7 @@ extern bool indicator;
 
 void print_facet(Facet f);
 void print_cell(Delaunay::Cell c);
-void write_dummy_points(UnifiedGrid& grid, std::vector<Point> dummy_points);
+void write_dummy_points(vdc::ScalarGrid& grid, std::vector<Point> dummy_points);
 
 struct DelaunayIsosurface;
 struct VdcParam;
@@ -33,7 +33,7 @@ namespace vdc_debug {
 
 void dump_site_selection_json(
     const std::filesystem::path& path,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue,
     int sep_dist,
     int sep_split,

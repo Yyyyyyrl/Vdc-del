@@ -563,7 +563,7 @@ void compute_facet_cycles(Delaunay& dt) {
 
 Point compute_centroid_of_voronoi_edge_and_isosurface(
     const Delaunay& dt,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue,
     Vertex_handle v_handle,
     const std::vector<std::pair<int, int>>& cycle_facets,
@@ -1433,7 +1433,7 @@ static std::optional<SelfIntersectionWitness> find_self_intersection_witness(
 double compute_sphere_radius(
     Vertex_handle v,
     const Delaunay& dt,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     int sep_split,
     int supersample_r
 ) {
@@ -1453,7 +1453,7 @@ double compute_sphere_radius(
     // Formula: effective_side_length = grid_spacing / (subgrid_scale * supersample_scale)
     // Inscribed sphere radius = 0.5 * effective_side_length
 
-    const double grid_spacing = std::min({grid.spacing[0], grid.spacing[1], grid.spacing[2]});
+    const double grid_spacing = 1.0;
     
     // Subgrid scale from sep_split: K splits means divide by (K+1)
     const double subgrid_scale = static_cast<double>(std::max(1, sep_split + 1));
@@ -4213,7 +4213,7 @@ static void update_resolution_stats(
 
 static std::vector<Vertex_handle> initialize_cycle_isovertices(
     Delaunay& dt,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue,
     const std::vector<Cell_handle>& cell_by_index,
     IsovertexComputationStats& stats,
@@ -4279,8 +4279,11 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                 // internal coordinates, so divide by the largest physical step to stay
                 // within half the (internal) inter-site distance under anisotropy.
                 const double sphere_radius = (site_sep_dist > 0.0)
-                    ? 0.5 * site_sep_dist * std::min({grid.spacing[0], grid.spacing[1], grid.spacing[2]})
-                      / std::max({1.0f, grid.physical_spacing[0], grid.physical_spacing[1], grid.physical_spacing[2]})
+                    ? 0.5 * site_sep_dist
+                      / std::max({1.0F,
+                                  grid_physical_spacing(grid, 0),
+                                  grid_physical_spacing(grid, 1),
+                                  grid_physical_spacing(grid, 2)})
                     : compute_sphere_radius(vit, dt, grid, sep_split, supersample_r);
                 const bool trace_cap = vdc_debug::trace_selfi_enabled(vit->info().index);
                 if (trace_cap) {
@@ -5340,7 +5343,7 @@ static void report_isovertex_statistics(const IsovertexComputationStats& stats) 
  */
 void compute_cycle_isovertices(
     Delaunay& dt,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue,
     bool position_on_isov,
     const CycleIsovertexOptions& options
@@ -5376,10 +5379,13 @@ void compute_cycle_isovertices(
     // (physical units; divided by the largest physical step to stay conservative
     // in internal coordinates under anisotropy).
     const double sphere_radius = (options.site_sep_dist > 0.0)
-        ? 0.5 * options.site_sep_dist * std::min({grid.spacing[0], grid.spacing[1], grid.spacing[2]})
-          / std::max({1.0f, grid.physical_spacing[0], grid.physical_spacing[1], grid.physical_spacing[2]})
+        ? 0.5 * options.site_sep_dist
+          / std::max({1.0F,
+                      grid_physical_spacing(grid, 0),
+                      grid_physical_spacing(grid, 1),
+                      grid_physical_spacing(grid, 2)})
         : 0.5 *
-        (std::min({grid.spacing[0], grid.spacing[1], grid.spacing[2]}) /
+        (1.0 /
          (static_cast<double>(std::max(1, options.sep_split + 1)) *
           static_cast<double>(std::max(1, options.supersample_r))));
 
@@ -5657,7 +5663,7 @@ static bool recompute_cycles_for_vertex(
 
 EdgeMatchingStateMap compute_centroid_pairing_states(
     const Delaunay& dt,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue,
     PairingDeciderStats* stats)
 {
@@ -5706,9 +5712,9 @@ EdgeMatchingStateMap compute_centroid_pairing_states(
 
         // Circumcenters (and hence the centroid) can lie outside the grid near the
         // boundary; the field is undefined there, so keep the default pairing.
-        if (centroid.x() < grid.min_coord[0] || centroid.x() > grid.max_coord[0] ||
-            centroid.y() < grid.min_coord[1] || centroid.y() > grid.max_coord[1] ||
-            centroid.z() < grid.min_coord[2] || centroid.z() > grid.max_coord[2]) {
+        if (centroid.x() < 0.0 || centroid.x() > grid_index_max(grid, 0) ||
+            centroid.y() < 0.0 || centroid.y() > grid_index_max(grid, 1) ||
+            centroid.z() < 0.0 || centroid.z() > grid_index_max(grid, 2)) {
             local_stats.skipped++;
             continue;
         }

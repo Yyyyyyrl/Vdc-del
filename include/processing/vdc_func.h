@@ -28,7 +28,7 @@
  */
 void construct_delaunay_triangulation(
     Delaunay &dt,
-    UnifiedGrid &grid,
+    vdc::ScalarGrid &grid,
     const std::vector<std::vector<GridFacets>> &grid_facets,
     VdcParam &vdc_param,
     std::vector<Point> &activeCubeCenters
@@ -46,7 +46,7 @@ void construct_delaunay_triangulation(
  */
 std::vector<Point> add_dummy_from_facet(
     const GridFacets &facet,
-    const UnifiedGrid &grid,
+    const vdc::ScalarGrid &grid,
     double supersample_multiplier
 );
 

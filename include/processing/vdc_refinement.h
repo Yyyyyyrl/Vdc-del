@@ -35,7 +35,7 @@ struct RefinementStats
  * @return Collected refinement statistics.
  */
 RefinementStats refine_delaunay(Delaunay &dt,
-                                const UnifiedGrid &grid,
+                                const vdc::ScalarGrid &grid,
                                 const std::vector<Cube> &active_cubes,
                                 const VdcParam &params);
 

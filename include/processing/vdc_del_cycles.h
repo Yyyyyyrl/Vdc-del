@@ -189,7 +189,7 @@ struct PairingDeciderStats {
  */
 EdgeMatchingStateMap compute_centroid_pairing_states(
     const Delaunay& dt,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue,
     PairingDeciderStats* stats = nullptr);
 
@@ -260,7 +260,7 @@ void compute_facet_cycles(Delaunay& dt);
  */
 void compute_cycle_isovertices(
     Delaunay& dt,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue,
     bool position_on_isov,
     const CycleIsovertexOptions& options

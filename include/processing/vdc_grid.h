@@ -4,6 +4,11 @@
 #define VDC_GRID_H
 
 #include "core/vdc_type.h"
+#include "vdc/scalar_grid.h"
+
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
 
 // DIM = 3 for a 3D grid
 static const int DIM3 = 3;
@@ -43,80 +48,27 @@ struct Cube {
     }
 };
 
-//! @brief A structure representing a 3D grid for storing scalar data.
-/*!
- * Combines the functionality of the previous Grid and ScalarGrid structures.
- * Stores scalar values in both a flattened vector (for NRRD compatibility) and
- * a 3D array (for efficient access), along with grid dimensions, spacings, and bounds.
- */
-struct UnifiedGrid
+inline int grid_sample_count(const vdc::ScalarGrid& grid, std::size_t axis)
 {
-    //! @brief 1D vector storing the scalar values for NRRD compatibility.
-    std::vector<float> flat_data;
-
-    //! @brief 3D vector storing scalar values for efficient access.
-    std::vector<std::vector<std::vector<float>>> data;
-
-    //! @brief Number of grid cells along the x, y, and z axes.
-    int num_cells[DIM3];
-
-    //! @brief Spacing of the grid cells along the x, y, and z axes.
-    float spacing[DIM3];
-
-    //! @brief Physical spacing of the grid cells (retained when internal spacing is rescaled).
-    float physical_spacing[DIM3];
-
-    //! @brief Minimum and maximum coordinates of the grid.
-    float min_coord[DIM3], max_coord[DIM3];
-
-    //! @brief Constructor to initialize an empty grid.
-    UnifiedGrid() : num_cells{0, 0, 0}, spacing{1.0f, 1.0f, 1.0f},
-                    physical_spacing{1.0f, 1.0f, 1.0f},
-                    min_coord{0.0f, 0.0f, 0.0f},
-                    max_coord{0.0f, 0.0f, 0.0f} {}
-
-    //! @brief Constructor to initialize a grid with specified dimensions and spacings.
-    UnifiedGrid(int nx, int ny, int nz, float dx, float dy, float dz, float min_x, float min_y, float min_z);
-
-    //! @brief Get a scalar value at the specified grid index.
-    float get_value(int x, int y, int z) const;
-
-    //! @brief Set a scalar value at the specified grid index.
-    void set_value(int x, int y, int z, float value);
-
-    //! @brief Get the scalar value at a given point in space using trilinear interpolation.
-    float get_scalar_value_at_point(const Point &point) const;
-
-    //! @brief Convert a 3D point to its corresponding grid index.
-    std::tuple<int, int, int> point_to_grid_index(const Point &point) const;
-
-    //! @brief Print the grid's metadata and data.
-    void print_grid() const;
-
-    //! @brief Recompute max bounds from current spacing.
-    void update_bounds();
-
-    //! @brief Force internal spacing to unit while keeping physical spacing metadata.
-    void force_unit_spacing();
-
-    //! @brief Clamp all boundary voxels to the global minimum scalar value.
-    void zero_boundary_shell();
-
-    //! @brief Detect whether boundary voxel range straddles the given isovalue.
-    bool boundary_crosses_isovalue(float isovalue) const;
-
-    //! @brief Print unified grid information for debugging
-    template <typename OSTREAM_TYPE>
-    void Print(OSTREAM_TYPE & out) const {
-        out << "UnifiedGrid:\n";
-        out << "  Dimensions (nx, ny, nz): (" << num_cells[0] << ", " << num_cells[1] << ", " << num_cells[2] << ")\n";
-        out << "  Spacing (dx, dy, dz): (" << spacing[0] << ", " << spacing[1] << ", " << spacing[2] << ")\n";
-        out << "  Physical spacing: (" << physical_spacing[0] << ", " << physical_spacing[1] << ", " << physical_spacing[2] << ")\n";
-        out << "  Min coords: (" << min_coord[0] << ", " << min_coord[1] << ", " << min_coord[2] << ")\n";
-        out << "  Max coords: (" << max_coord[0] << ", " << max_coord[1] << ", " << max_coord[2] << ")\n";
-        out << "  Flat data size: " << flat_data.size() << " element(s)\n";
+    const std::size_t count = grid.shape().sample_counts[axis];
+    if (count > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw std::overflow_error("Grid sample count exceeds the legacy pipeline int range");
     }
-};
+    return static_cast<int>(count);
+}
+
+inline float grid_index_spacing(const vdc::ScalarGrid&, std::size_t) { return 1.0F; }
+inline float grid_index_min(const vdc::ScalarGrid&, std::size_t) { return 0.0F; }
+
+inline float grid_index_max(const vdc::ScalarGrid& grid, std::size_t axis)
+{
+    return static_cast<float>(grid.shape().sample_counts[axis] - 1);
+}
+
+inline float grid_physical_spacing(const vdc::ScalarGrid& grid, std::size_t axis)
+{
+    return static_cast<float>(grid.transform().spacing[axis]);
+}
 
 
 
@@ -157,7 +109,7 @@ struct GridFacets
     /*!
      * The flags are stored in a linearized format for efficient memory usage.
      */
-    std::vector<bool> cube_flag;
+    std::vector<std::uint8_t> cube_flag;
 
     //! @brief Constructor to initialize a grid facet.
     /*!
@@ -168,7 +120,7 @@ struct GridFacets
      */
     GridFacets(int d, int s, const int minIdx[DIM3], const int maxIdx[DIM3]);
 
-    //! @brief Default destructor (uses `std::vector<bool>` for automatic cleanup).
+    //! @brief Default destructor (byte-backed flags clean themselves up).
     ~GridFacets() = default;
 
     //! @brief Set the flag for a particular `(coord0, coord1)` in this facet.
@@ -232,7 +184,7 @@ std::vector<float> convert_to_float_vector(T *data_ptr, size_t total_size);
  * @param v2 The end point of the segment.
  * @return A point adjusted to lie within the bounds of the grid.
  */
-Point adjust_outside_bound_points(const Point &p, const UnifiedGrid &grid, const Point &v1, const Point &v2);
+Point adjust_outside_bound_points(const Point &p, const vdc::ScalarGrid &grid, const Point &v1, const Point &v2);
 
 /*Preprocessing*/
 
@@ -241,7 +193,13 @@ Point adjust_outside_bound_points(const Point &p, const UnifiedGrid &grid, const
  * @param file_path The path to the NRRD file.
  * @return A `Grid` object containing the loaded data.
  */
-UnifiedGrid load_nrrd_data(const std::string &file_path);
+vdc::ScalarGrid load_nrrd_data(const std::string &file_path);
+
+//! @brief Clamp every boundary sample to the global scalar minimum.
+void zero_boundary_shell(vdc::ScalarGrid& grid);
+
+//! @brief Return true when boundary samples strictly straddle the isovalue.
+bool boundary_crosses_isovalue(const vdc::ScalarGrid& grid, float isovalue);
 
 //! @brief Supersamples a `Grid` by a factor of `n`.
 /*!
@@ -249,7 +207,7 @@ UnifiedGrid load_nrrd_data(const std::string &file_path);
  * @param n The supersampling factor.
  * @return A supersampled `Grid`.
  */
-UnifiedGrid supersample_grid(const UnifiedGrid &grid, int n);
+vdc::ScalarGrid supersample_grid(const vdc::ScalarGrid &grid, int n);
 
 //! @brief Checks if a cube is active based on its scalar values.
 /*!
@@ -260,7 +218,7 @@ UnifiedGrid supersample_grid(const UnifiedGrid &grid, int n);
  * @param isovalue The isovalue for activity determination.
  * @return `true` if the cube is active; `false` otherwise.
  */
-bool is_cube_active(const UnifiedGrid &grid, int x, int y, int z, float isovalue);
+bool is_cube_active(const vdc::ScalarGrid &grid, int x, int y, int z, float isovalue);
 
 //! @brief Finds all active cubes in the grid based on an isovalue.
 /*!
@@ -268,14 +226,14 @@ bool is_cube_active(const UnifiedGrid &grid, int x, int y, int z, float isovalue
  * @param isovalue The isovalue for activity determination.
  * @param cubes A vector to store the active cubes.
  */
-void find_active_cubes(const UnifiedGrid &grid, float isovalue, std::vector<Cube> &cubes);
+void find_active_cubes(const vdc::ScalarGrid &grid, float isovalue, std::vector<Cube> &cubes);
 
 //! @brief Loads the grid points from a `Grid`.
 /*!
  * @param grid The input grid.
  * @return A vector of points representing the grid points.
  */
-std::vector<Point> load_grid_points(const UnifiedGrid &grid);
+std::vector<Point> load_grid_points(const vdc::ScalarGrid &grid);
 
 //! @brief Checks if a point is inside the bounds of the grid.
 /*!
@@ -283,7 +241,7 @@ std::vector<Point> load_grid_points(const UnifiedGrid &grid);
  * @param grid The scalar grid defining the bounds.
  * @return `true` if the point is inside the grid; `false` otherwise.
  */
-bool is_point_inside_grid(const Point &p, const UnifiedGrid &grid);
+bool is_point_inside_grid(const Point &p, const vdc::ScalarGrid &grid);
 
 //! @brief Interpolates a point on a line segment based on scalar values.
 /*!
@@ -295,7 +253,7 @@ bool is_point_inside_grid(const Point &p, const UnifiedGrid &grid);
  * @param grid The grid containing the scalar data.
  * @return The interpolated point.
  */
-Point interpolate(const Point &p1, const Point &p2, float val1, float val2, float isovalue, const UnifiedGrid &grid);
+Point interpolate(const Point &p1, const Point &p2, float val1, float val2, float isovalue, const vdc::ScalarGrid &grid);
 
 
 //! @brief Performs trilinear interpolation at a given point in a scalar grid.
@@ -304,7 +262,7 @@ Point interpolate(const Point &p1, const Point &p2, float val1, float val2, floa
  * @param grid The scalar grid containing the data.
  * @return The interpolated scalar value.
  */
-float trilinear_interpolate(const Point &p, const UnifiedGrid &grid);
+float trilinear_interpolate(const Point &p, const vdc::ScalarGrid &grid);
 
 
 //! @brief Creates grid facets for a given set of active cubes.
@@ -327,7 +285,7 @@ std::vector<std::vector<GridFacets>> create_grid_facets(const std::vector<Cube> 
  * @param grid Grid providing dimensions for bounds checks
  * @return true if the cubes are face-adjacent; false otherwise
  */
-bool is_adjacent(const Cube &cubeA, const Cube &cubeB, const UnifiedGrid &grid);
+bool is_adjacent(const Cube &cubeA, const Cube &cubeB, const vdc::ScalarGrid &grid);
 
 //! @brief Computes a unique linear index for a cube.
 /*!
@@ -338,7 +296,7 @@ bool is_adjacent(const Cube &cubeA, const Cube &cubeB, const UnifiedGrid &grid);
  * @param grid Grid describing spacing and origin
  * @return Linear index in the active‑cell lattice
  */
-int get_cube_index(const Point &repVertex, const UnifiedGrid &grid);
+int get_cube_index(const Point &repVertex, const vdc::ScalarGrid &grid);
 
 //! @brief Finds neighboring cube indices around a given cube.
 /*!
@@ -349,7 +307,7 @@ int get_cube_index(const Point &repVertex, const UnifiedGrid &grid);
  * @param grid Grid describing spacing and size
  * @return Vector of neighbor indices in the active‑cell lattice
  */
-std::vector<int> find_neighbor_indices(const Point &repVertex, const UnifiedGrid &grid);
+std::vector<int> find_neighbor_indices(const Point &repVertex, const vdc::ScalarGrid &grid);
 
 //! @brief Extracts iso-crossing points for a list of cubes.
 /*!
@@ -375,6 +333,6 @@ std::vector<Point> get_cube_accurate_iso_crossing_points(const std::vector<Cube>
  * @param grid Grid for bounds/neighbor checks
  * @return A subset of input cubes with no vertex/edge/face adjacency among them
  */
-std::vector<Cube> separate_active_cubes_greedy(std::vector<Cube> &activeCubes, const UnifiedGrid &grid);
+std::vector<Cube> separate_active_cubes_greedy(std::vector<Cube> &activeCubes, const vdc::ScalarGrid &grid);
 
 #endif

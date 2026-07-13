@@ -25,7 +25,7 @@
  */
 std::vector<Cube> separate_active_cubes(
     std::vector<Cube> &activeCubes,
-    const UnifiedGrid &grid,
+    const vdc::ScalarGrid &grid,
     float isovalue,
     int sep_dist,
     int sep_split);
@@ -41,7 +41,7 @@ std::vector<Cube> separate_active_cubes(
  * @return Centroid of edge-crossing points
  */
 Point compute_iso_crossing_point_accurate(
-    const UnifiedGrid &grid,
+    const vdc::ScalarGrid &grid,
     int i, int j, int k,
     float isovalue);
 
@@ -51,7 +51,7 @@ Point compute_iso_crossing_point_accurate(
 
 //! @brief Check all triples of iso-crossing points for near-collinearity
 void check_collinear_isocrossings(const std::vector<Cube>& activeCubes,
-                                  const UnifiedGrid& grid,
+                                  const vdc::ScalarGrid& grid,
                                   float isovalue,
                                   double angle_threshold = 5.0);
 

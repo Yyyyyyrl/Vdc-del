@@ -19,7 +19,7 @@
 
 void compute_cell_circumcenters_and_scalars(
     Delaunay& dt,
-    const UnifiedGrid& grid,
+    const vdc::ScalarGrid& grid,
     float isovalue
 ) {
     DEBUG_PRINT("[DEL-CELL] Computing circumcenters and scalar values for "
