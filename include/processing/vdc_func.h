@@ -12,6 +12,7 @@
 #include "core/vdc_commandline.h"
 #include "core/vdc_debug.h"
 #include "processing/vdc_grid.h"
+#include "delaunay/delaunay_state.h"
 
 //! @brief Constructs a Delaunay triangulation from active cube centers and boundary dummy points.
 /*!
@@ -26,12 +27,14 @@
  * @param vdc_param Parameters controlling the construction.
  * @param activeCubeCenters Centers of active cubes to be inserted as Delaunay vertices.
  */
-void construct_delaunay_triangulation(
+vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangulation(
     Delaunay &dt,
-    vdc::ScalarGrid &grid,
+    const vdc::ScalarGrid &grid,
     const std::vector<std::vector<GridFacets>> &grid_facets,
-    VdcParam &vdc_param,
-    std::vector<Point> &activeCubeCenters
+    const VdcParam &vdc_param,
+    const std::vector<Point> &surface_sites,
+    const std::vector<Point> &surface_samples,
+    const vdc::delaunay::DelaunayBuildOptions &build_options = {}
 );
 
 //! @brief Adds dummy points from a facet for Voronoi diagram bounding.
@@ -47,7 +50,8 @@ void construct_delaunay_triangulation(
 std::vector<Point> add_dummy_from_facet(
     const GridFacets &facet,
     const vdc::ScalarGrid &grid,
-    double supersample_multiplier
+    double supersample_multiplier,
+    double dummy_offset_grid_steps = vdc::delaunay::kDefaultDummyOffsetGridSteps
 );
 
 #endif // VDC_FUNC_H

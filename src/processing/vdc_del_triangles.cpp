@@ -30,7 +30,7 @@ void generate_isosurface_triangles(
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
         if (!vit->info().active) continue;
 
-        int v_idx = vit->info().index;
+        int v_idx = vit->info().metadata.id.legacy_value();
         const auto& cycle_isovertices = vit->info().cycle_isovertices;
 
         for (size_t c = 0; c < cycle_isovertices.size(); ++c) {
@@ -49,7 +49,7 @@ void generate_isosurface_triangles(
 
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
         for (int i = 0; i < 4; ++i) {
-            if (!cit->info().facet_is_isosurface[i]) continue;
+            if (!cit->info().metadata.isosurface_facets[i]) continue;
 
             // Get the 3 vertices of facet i (opposite vertex i)
             // Using CGAL's convention: facet i has vertices at positions (i+1)%4, (i+2)%4, (i+3)%4
@@ -68,11 +68,11 @@ void generate_isosurface_triangles(
             std::array<int, 3> tri_isovertices;
             bool valid_triangle = true;
 
-            int cell_idx = cit->info().index;
+            int cell_idx = cit->info().metadata.id.legacy_value();
 
             for (int j = 0; j < 3; ++j) {
                 Vertex_handle v = facet_verts[j];
-                int v_idx = v->info().index;
+                int v_idx = v->info().metadata.id.legacy_value();
 
                 // Find which cycle this facet belongs to for this vertex
                 int cycle_idx = -1;

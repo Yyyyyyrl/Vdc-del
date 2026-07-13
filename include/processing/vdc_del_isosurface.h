@@ -73,7 +73,7 @@ struct DelaunayIsosurface {
  * For each finite Delaunay cell:
  * - Computes the circumcenter (center of circumscribed sphere)
  * - Interpolates the scalar value at the circumcenter from the grid
- * - Sets flag_positive based on whether the scalar >= isovalue
+ * - Sets the cell sign to positive when scalar >= isovalue
  *
  * @param dt The Delaunay triangulation.
  * @param grid The scalar field grid.

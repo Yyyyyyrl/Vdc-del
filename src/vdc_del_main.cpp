@@ -180,6 +180,7 @@ int main(int argc, char* argv[]) {
 
     // Get cube centers for Delaunay vertices
     std::vector<Point> delaunaySites;
+    std::vector<Point> delaunaySamples;
 
     // Use accurate iso-crossing points when explicitly requested or when
     // separation uses a refined subgrid (keeps site selection consistent).
@@ -206,48 +207,46 @@ int main(int argc, char* argv[]) {
             std::cerr << "Error: Max-sep site selection produced no sites.\n";
             return 1;
         }
+        delaunaySamples = delaunaySites;
     } else if (param.position_delv_on_isov) {
         delaunaySites = get_cube_accurate_iso_crossing_points(activeCubes);
+        delaunaySamples = delaunaySites;
     } else {
         delaunaySites = get_cube_centers(activeCubes);
+        delaunaySamples = get_cube_accurate_iso_crossing_points(activeCubes);
     }
 
     // Construct Delaunay triangulation
-    Delaunay dt;
-    construct_delaunay_triangulation(dt, grid, grid_facets, param, delaunaySites);
+    vdc::delaunay::DelaunayState<Delaunay> delaunay_state;
+    Delaunay& dt = delaunay_state.triangulation;
+    auto delaunay_build = construct_delaunay_triangulation(
+        dt, grid, grid_facets, param, delaunaySites, delaunaySamples);
+    if (!delaunay_build) {
+        std::cerr << "Error: " << delaunay_build.error().message << "\n";
+        for (const std::string& context : delaunay_build.error().context) {
+            std::cerr << "  " << context << "\n";
+        }
+        return 1;
+    }
+    delaunay_state.site_stats = delaunay_build.value();
 
     TimingStats::getInstance().stopTimer("Delaunay", "Total");
 
-    // Store per-site isosurface sample points in vertex info.
-    // `info().index` is assigned by `construct_delaunay_triangulation` and matches
-    // the active-cube list order for non-dummy vertices.
-    if (param.max_sep_mode) {
-        // Max-sep sites are isosurface/grid-edge intersection points themselves.
-        for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-            if (vit->info().is_dummy) {
-                continue;
-            }
-            vit->info().isov = vit->point();
-            vit->info().has_isov_sample = true;
-        }
-    } else {
-        const std::vector<Point> isoCrossings = get_cube_accurate_iso_crossing_points(activeCubes);
-        for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-            if (vit->info().is_dummy) {
-                continue;
-            }
-            const int site_idx = vit->info().index;
-            if (site_idx >= 0 && static_cast<size_t>(site_idx) < isoCrossings.size()) {
-                vit->info().isov = isoCrossings[static_cast<size_t>(site_idx)];
-                vit->info().has_isov_sample = true;
-            }
-        }
-    }
-
     if (param.refine_small_angles) {
         TimingStats::getInstance().startTimer("Refinement", "Total");
-        RefinementStats refine_stats = refine_delaunay(dt, grid, activeCubes, param);
+        auto refinement = refine_delaunay(dt, grid, activeCubes, param);
         TimingStats::getInstance().stopTimer("Refinement", "Total");
+        if (!refinement) {
+            std::cerr << "Error: " << refinement.error().message << "\n";
+            for (const std::string& context : refinement.error().context) {
+                std::cerr << "  " << context << "\n";
+            }
+            return 1;
+        }
+        const RefinementStats& refine_stats = refinement.value();
+        delaunay_state.refinement_site_stats = {
+            refine_stats.merged_points,
+            refine_stats.dummy_collisions};
 
         if (!param.terse) {
             std::cout << "  Refinement iterations: " << refine_stats.iterations_run

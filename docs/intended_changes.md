@@ -13,9 +13,14 @@ that is not covered by this table.
 | IC-005 | 9 | Accept positional isovalue zero and negative numeric tokens; support `--` as the option terminator. | CLI `zero`, `negative`, `double-dash` | Previously rejected negative cells become successful. |
 | IC-006 | 9 | Add `-h`/`--help`, correct the strict move-cap default in help, and warn on output extension/format disagreement. | Help/output-format catalogue | Golden text changes only. |
 | IC-007 | 9 | Reject `-pair_decider -no_modcyc`, reversed output bounds, and invalid separation combinations. | CLI conflict catalogue | Exit becomes 1 with validation context. |
-| IC-008 | 5 | Deterministically merge equal sites with compatible metadata, prefer real sites over dummy sites, and reject conflicting real sites. | Duplicate-site fixtures | Registered ordering/diagnostic changes; invariant equality required. |
+| IC-008 | 5 | Deterministically merge equal initial sites with compatible metadata, prefer real sites over dummy sites, and reject conflicting initial real sites. Refinement candidates that hit an existing real site retain the current no-op behavior; dummy hits upgrade to refined metadata. | Duplicate-site fixtures | Registered ordering/diagnostic changes; invariant equality required. |
 | IC-009 | 6/8 | Promote incomplete or invalid cycle topology and missing facet/isovertex mappings from partial output to fatal errors. | Multi-cycle/incomplete topology fixtures | Exit becomes 1 and no mesh is written. |
 | IC-010 | 8 | Report collapsed triangles as quality diagnostics while preserving mesh generation. | Degenerate-output fixtures | Mesh remains allowed; diagnostic count may increase. |
 
 The extraction isovalue remains cast to `float` before scalar classification. A true-double
 classification change is explicitly deferred and is not registered by this implementation.
+
+Package 5 pin-down: the frozen implementation recovered metadata after CGAL insertion through a
+`Point -> index` map whose later equal candidate replaced the earlier index. Equal initial sites
+therefore used last-index metadata; a refinement insertion that found an existing vertex was a
+no-op. IC-008 changes only initial-site canonicalization and dummy-to-refined metadata upgrades.

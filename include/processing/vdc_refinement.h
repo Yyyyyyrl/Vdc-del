@@ -14,6 +14,9 @@ struct RefinementStats
     std::size_t candidate_facets = 0; //!< Facets matching angle criteria.
     std::size_t bipolar_facets = 0;   //!< Those whose dual Voronoi edge is bipolar.
     std::size_t inserted_points = 0;   //!< Points actually inserted into the Delaunay.
+    std::size_t merged_points = 0;     //!< Exact candidates merged before or during insertion.
+    std::size_t duplicate_candidates = 0; //!< Repeated candidates within one refinement pass.
+    std::size_t dummy_collisions = 0;  //!< Dummy sites upgraded to refined sites.
 };
 
 //! @brief Refine poorly shaped Delaunay facets before extraction.
@@ -34,9 +37,10 @@ struct RefinementStats
  * @param params Global parameters controlling thresholds and resolution.
  * @return Collected refinement statistics.
  */
-RefinementStats refine_delaunay(Delaunay &dt,
-                                const vdc::ScalarGrid &grid,
-                                const std::vector<Cube> &active_cubes,
-                                const VdcParam &params);
+vdc::Result<RefinementStats> refine_delaunay(
+    Delaunay &dt,
+    const vdc::ScalarGrid &grid,
+    const std::vector<Cube> &active_cubes,
+    const VdcParam &params);
 
 #endif // VDC_REFINEMENT_H

@@ -1,10 +1,15 @@
 #include "processing/vdc_func.h"
 #include "core/vdc_timing.h"
+#include "delaunay/delaunay_state.h"
+
+#include <cmath>
+#include <exception>
 
 //! @brief Adds dummy points from a facet for Voronoi diagram bounding.
 std::vector<Point> add_dummy_from_facet(const GridFacets &facet,
                                         const vdc::ScalarGrid &data_grid,
-                                        double supersample_multiplier)
+                                        double supersample_multiplier,
+                                        double dummy_offset_grid_steps)
 {
     std::vector<Point> points;
 
@@ -52,7 +57,10 @@ std::vector<Point> add_dummy_from_facet(const GridFacets &facet,
             // Offset by +/- dx[d]
             // The offset multiplier is for avoid bipolar edges touching dummy voronoi cells
             const double offsetMultiplier = supersample_multiplier > 0.0 ? supersample_multiplier : 1.0;
-            double offset = ((facet.side == 0) ? -4 * dx[d] : 4 * dx[d]) * offsetMultiplier;
+            const double signed_offset = facet.side == 0
+                                             ? -dummy_offset_grid_steps
+                                             : dummy_offset_grid_steps;
+            double offset = signed_offset * dx[d] * offsetMultiplier;
             if (d == 0)
                 cx += offset;
             else if (d == 1)
@@ -67,25 +75,33 @@ std::vector<Point> add_dummy_from_facet(const GridFacets &facet,
     return points;
 }
 
-//! @brief Collects points for the Delaunay triangulation.
-/*!
- * Gathers original points and dummy points from grid facets for multi-isovertex mode,
- * or uses only active cube centers for single-isovertex mode.
- *
- * @param grid The grid containing data.
- * @param grid_facets The grid facets for dummy point generation.
- * @param activeCubeCenters The list of cube centers of active cubes.
- * @param vdc_param The VdcParam instance containing user input options.
- * @param delaunay_points Output vector for all points (original + dummy).
- */
-static int collect_delaunay_points(vdc::ScalarGrid &grid,
-                                   const std::vector<std::vector<GridFacets>> &grid_facets,
-                                   const std::vector<Point> &activeCubeCenters,
-                                   VdcParam &vdc_param,
-                                   std::vector<Point> &delaunay_points)
+static vdc::Result<std::vector<vdc::delaunay::SiteCandidate>> collect_delaunay_candidates(
+    const vdc::ScalarGrid& grid,
+    const std::vector<std::vector<GridFacets>>& grid_facets,
+    const std::vector<Point>& surface_sites,
+    const std::vector<Point>& surface_samples,
+    const VdcParam& vdc_param,
+    const vdc::delaunay::DelaunayBuildOptions& build_options)
 {
-    delaunay_points = activeCubeCenters;
-    int first_dummy_index = delaunay_points.size(); // Dummies start here
+    if (surface_sites.size() != surface_samples.size()) {
+        return vdc::Error{
+            vdc::ErrorCode::InvalidArgument,
+            "Delaunay surface site and sample counts differ",
+            {"sites=" + std::to_string(surface_sites.size()),
+             "samples=" + std::to_string(surface_samples.size())}};
+    }
+
+    std::vector<vdc::delaunay::SiteCandidate> candidates;
+    candidates.reserve(surface_sites.size());
+    for (std::size_t index = 0; index < surface_sites.size(); ++index) {
+        const Point& site = surface_sites[index];
+        const Point& sample = surface_samples[index];
+        candidates.push_back(vdc::delaunay::SiteCandidate{
+            site,
+            vdc::delaunay::SiteKind::Surface,
+            vdc::Point3d{sample.x(), sample.y(), sample.z()},
+            index});
+    }
 
     const double supersampleMultiplier = vdc_param.supersample
                                              ? static_cast<double>(vdc_param.supersample_r)
@@ -97,94 +113,98 @@ static int collect_delaunay_points(vdc::ScalarGrid &grid,
         { // Assuming 3 dimensions
             for (const auto &f : grid_facets[d])
             {
-                auto pointsf = add_dummy_from_facet(f, grid, supersampleMultiplier);
-                delaunay_points.insert(delaunay_points.end(), pointsf.begin(), pointsf.end());
+                auto pointsf = add_dummy_from_facet(
+                    f,
+                    grid,
+                    supersampleMultiplier,
+                    build_options.dummy_offset_grid_steps);
+                for (const Point& point : pointsf) {
+                    candidates.push_back(vdc::delaunay::SiteCandidate{
+                        point,
+                        vdc::delaunay::SiteKind::Dummy,
+                        std::nullopt,
+                        candidates.size()});
+                }
             }
         }
     }
-    return first_dummy_index;
+    return candidates;
 }
 
-//! @brief Inserts points into the Delaunay triangulation.
-/*!
- * Inserts the collected points into the triangulation and writes debug output if enabled.
- *
- * @param dt The Delaunay triangulation to insert points into.
- * @param delaunay_points The points to insert.
- * @param activeCubeCenters The list of center points of active cubes.
- * @param vdc_param The VdcParam instance containing user input options.
- */
-static Vertex_handle insert_point_into_delaunay_triangulation(Delaunay &dt,
-                                                              const Point &p,
-                                                              int index,
-                                                              bool is_dummy)
-{
-    // Insert point and retrieve handle
-    Vertex_handle vh = dt.insert(p);
-    // Immediately assign index and dummy status
-    vh->info().index = index;
-    vh->info().is_dummy = is_dummy;
-    return vh;
-}
-
-//! @brief Constructs a Delaunay triangulation from a grid and grid facets.
-/*!
- * Constructs a 3D Delaunay triangulation using the grid's scalar values
- * and the facets of the active cubes.
- *
- * @param dt The Delaunay triangulation instance.
- * @param grid The grid containing scalar values.
- * @param grid_facets The grid facets to use in constructing the triangulation.
- * @param vdc_param The VdcParam instance holding user input options.
- * @param activeCubeCenters The list of cube centers of active cubes.
- */
-void construct_delaunay_triangulation(Delaunay &dt, vdc::ScalarGrid &grid, const std::vector<std::vector<GridFacets>> &grid_facets, VdcParam &vdc_param, std::vector<Point> &activeCubeCenters)
+vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangulation(
+    Delaunay& dt,
+    const vdc::ScalarGrid& grid,
+    const std::vector<std::vector<GridFacets>>& grid_facets,
+    const VdcParam& vdc_param,
+    const std::vector<Point>& surface_sites,
+    const std::vector<Point>& surface_samples,
+    const vdc::delaunay::DelaunayBuildOptions& build_options)
 {
     TimingStats& timer = TimingStats::getInstance();
 
+    if (!std::isfinite(build_options.dummy_offset_grid_steps) ||
+        build_options.dummy_offset_grid_steps <= 0.0) {
+        return vdc::Error{
+            vdc::ErrorCode::InvalidArgument,
+            "Delaunay dummy-site offset must be finite and positive",
+            {"dummy_offset_grid_steps=" +
+             std::to_string(build_options.dummy_offset_grid_steps)}};
+    }
+
     timer.startTimer("Collect Delaunay points", "3. Delaunay Triangulation Construction");
-    std::vector<Point> delaunay_points;
-    size_t first_dummy_index = collect_delaunay_points(grid, grid_facets, activeCubeCenters, vdc_param, delaunay_points);
+    auto candidates = collect_delaunay_candidates(
+        grid,
+        grid_facets,
+        surface_sites,
+        surface_samples,
+        vdc_param,
+        build_options);
     timer.stopTimer("Collect Delaunay points", "3. Delaunay Triangulation Construction");
+    if (!candidates) {
+        return candidates.error();
+    }
+
+    auto canonicalization = vdc::delaunay::canonicalize_sites(candidates.value());
+    if (!canonicalization) {
+        return canonicalization.error();
+    }
+
+    std::vector<std::pair<Point, VertexInfo>> delaunay_points;
+    delaunay_points.reserve(canonicalization.value().sites.size());
+    for (const auto& site : canonicalization.value().sites) {
+        VertexInfo info;
+        info.metadata = site.metadata;
+        delaunay_points.emplace_back(site.point, std::move(info));
+    }
 
     dt.clear();
 
     // Batch insert all points
     timer.startTimer("Insert vertices", "3. Delaunay Triangulation Construction");
-    dt.insert(delaunay_points.begin(), delaunay_points.end());
+    try {
+        dt.insert(delaunay_points.begin(), delaunay_points.end());
+    } catch (const std::exception& error) {
+        timer.stopTimer("Insert vertices", "3. Delaunay Triangulation Construction");
+        return vdc::Error{
+            vdc::ErrorCode::DelaunayConstructionFailed,
+            "CGAL failed while constructing the Delaunay triangulation",
+            {error.what()}};
+    }
     timer.stopTimer("Insert vertices", "3. Delaunay Triangulation Construction");
-
-    // Create map from point to original index
-    timer.startTimer("Assign vertex info", "3. Delaunay Triangulation Construction");
-    std::map<Point, size_t> point_to_index;
-    for (size_t i = 0; i < delaunay_points.size(); ++i)
-    {
-        point_to_index[delaunay_points[i]] = i;
-    }
-
-    // Assign info to vertices
-    for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit)
-    {
-        const Point &p = vit->point();
-        auto it = point_to_index.find(p);
-        if (it == point_to_index.end())
-        {
-            std::cerr << "[ERROR] Vertex point not found in original points!" << std::endl;
-            continue;
-        }
-        size_t original_index = it->second;
-        vit->info().index = original_index;
-        vit->info().is_dummy = (original_index >= first_dummy_index);
-        vit->info().voronoiCellIndex = -1; // Initialize if needed
-    }
-    timer.stopTimer("Assign vertex info", "3. Delaunay Triangulation Construction");
 
     // Assign indices to cells for debugging and tracking
     timer.startTimer("Assign cell indices", "3. Delaunay Triangulation Construction");
-    int cellIndex = 0;
+    std::size_t cellIndex = 0;
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit)
     {
-        cit->info().index = cellIndex++;
+        if (cellIndex > static_cast<std::size_t>(INT_MAX)) {
+            return vdc::Error{
+                vdc::ErrorCode::AllocationOverflow,
+                "Delaunay cell count exceeds the legacy indexing range",
+                {}};
+        }
+        cit->info().metadata.id = vdc::delaunay::CellId{cellIndex++};
     }
     timer.stopTimer("Assign cell indices", "3. Delaunay Triangulation Construction");
+    return canonicalization.value().stats;
 }

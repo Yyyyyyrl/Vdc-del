@@ -2,7 +2,9 @@
 //! @brief Implementation of facet-centric Delaunay refinement.
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <exception>
 #include <limits>
 #include <set>
 #include <utility>
@@ -60,7 +62,7 @@ static bool facet_has_dummy_vertex(const Facet &facet)
     for (int k = 0; k < 3; ++k)
     {
         const int cell_vertex_index = CellInfo::FacetVertexIndex(facet_index, k);
-        if (cell->vertex(cell_vertex_index)->info().is_dummy)
+        if (cell->vertex(cell_vertex_index)->info().is_dummy())
         {
             return true;
         }
@@ -72,7 +74,7 @@ static bool cell_has_dummy_vertex(const Cell_handle &cell)
 {
     for (int i = 0; i < 4; ++i)
     {
-        if (cell->vertex(i)->info().is_dummy)
+        if (cell->vertex(i)->info().is_dummy())
         {
             return true;
         }
@@ -89,30 +91,50 @@ static bool is_bipolar_segment(const Segment3 &seg, const vdc::ScalarGrid &grid,
     return is_bipolar(v0, v1, isovalue);
 }
 
-static int next_vertex_index(const Delaunay &dt)
+static vdc::Result<std::size_t> next_vertex_index(const Delaunay &dt)
 {
-    int next_index = 0;
+    std::size_t next_index = 0;
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit)
     {
-        next_index = std::max(next_index, vit->info().index + 1);
+        const auto id = vit->info().metadata.id;
+        if (!id.valid()) {
+            return vdc::Error{
+                vdc::ErrorCode::DelaunayConstructionFailed,
+                "Finite Delaunay vertex has no assigned ID before refinement",
+                {}};
+        }
+        if (id.value >= static_cast<std::size_t>(INT_MAX)) {
+            return vdc::Error{
+                vdc::ErrorCode::AllocationOverflow,
+                "No legacy-compatible Delaunay vertex IDs remain for refinement",
+                {}};
+        }
+        next_index = std::max(next_index, id.value + 1);
     }
     return next_index;
 }
 
-static void reindex_cells(Delaunay &dt)
+static vdc::Result<void> reindex_cells(Delaunay &dt)
 {
-    int cell_index = 0;
+    if (dt.number_of_finite_cells() > static_cast<std::size_t>(INT_MAX)) {
+        return vdc::Error{
+            vdc::ErrorCode::AllocationOverflow,
+            "Delaunay cell count exceeds the legacy indexing range after refinement",
+            {}};
+    }
+    std::size_t cell_index = 0;
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit)
     {
-        cit->info().index = cell_index++;
-        cit->info().dualVoronoiVertexIndex = -1;
+        cit->info().metadata.id = vdc::delaunay::CellId{cell_index++};
     }
+    return {};
 }
 
-RefinementStats refine_delaunay(Delaunay &dt,
-                                const vdc::ScalarGrid &grid,
-                                const std::vector<Cube> &active_cubes,
-                                const VdcParam &params)
+vdc::Result<RefinementStats> refine_delaunay(
+    Delaunay &dt,
+    const vdc::ScalarGrid &grid,
+    const std::vector<Cube> &active_cubes,
+    const VdcParam &params)
 {
     RefinementStats stats;
     if (!params.refine_small_angles || active_cubes.empty())
@@ -142,7 +164,11 @@ RefinementStats refine_delaunay(Delaunay &dt,
     const int max_iterations = std::max(0, params.refine_max_iterations);
     const std::size_t max_insert_per_iteration =
         static_cast<std::size_t>(std::max(0, params.refine_max_inserted_per_iteration));
-    int vertex_index = next_vertex_index(dt);
+    auto next_index = next_vertex_index(dt);
+    if (!next_index) {
+        return next_index.error();
+    }
+    std::size_t vertex_index = next_index.value();
 
     for (int iter = 0; iter < max_iterations; ++iter)
     {
@@ -175,9 +201,15 @@ RefinementStats refine_delaunay(Delaunay &dt,
             // Angle proxy: use per-site isosurface samples when available.
             // This targets small angles in the eventual isosurface triangles while still
             // applying refinement as pure Delaunay point insertions (tetrahedron circumcenters).
-            const Point p0 = v0->info().has_isov_sample ? v0->info().isov : v0->point();
-            const Point p1 = v1->info().has_isov_sample ? v1->info().isov : v1->point();
-            const Point p2 = v2->info().has_isov_sample ? v2->info().isov : v2->point();
+            const Point p0 = v0->info().metadata.isosurface_sample
+                                 ? v0->info().isosurface_sample_point()
+                                 : v0->point();
+            const Point p1 = v1->info().metadata.isosurface_sample
+                                 ? v1->info().isosurface_sample_point()
+                                 : v1->point();
+            const Point p2 = v2->info().metadata.isosurface_sample
+                                 ? v2->info().isosurface_sample_point()
+                                 : v2->point();
 
             const auto [min_angle, max_angle] = triangle_angle_extents_deg(p0, p1, p2);
             bool trigger = false;
@@ -249,23 +281,44 @@ RefinementStats refine_delaunay(Delaunay &dt,
             }
             if (!unique_candidates.insert(p).second)
             {
+                ++stats.merged_points;
+                ++stats.duplicate_candidates;
                 continue;
             }
 
-            Vertex_handle vh = dt.insert(p);
+            Vertex_handle vh;
+            try {
+                vh = dt.insert(p);
+            } catch (const std::exception& error) {
+                return vdc::Error{
+                    vdc::ErrorCode::DelaunayConstructionFailed,
+                    "CGAL failed while inserting a refinement candidate",
+                    {error.what()}};
+            }
             if (vh == Vertex_handle())
             {
                 continue;
             }
-            if (vh->info().index >= 0)
+            if (vh->info().metadata.id.legacy_value() >= 0)
             {
+                const auto outcome =
+                    vdc::delaunay::merge_refinement_metadata(vh->info().metadata);
+                ++stats.merged_points;
+                if (outcome == vdc::delaunay::RefinementMergeOutcome::DummyUpgraded) {
+                    ++stats.dummy_collisions;
+                }
                 continue;
             }
 
-            vh->info().index = vertex_index++;
-            vh->info().is_dummy = false;
-            vh->info().voronoiCellIndex = -1;
-            vh->info().has_isov_sample = false;
+            if (vertex_index > static_cast<std::size_t>(INT_MAX)) {
+                return vdc::Error{
+                    vdc::ErrorCode::AllocationOverflow,
+                    "Refinement exhausted the legacy-compatible Delaunay vertex ID range",
+                    {}};
+            }
+            vh->info().metadata.id = vdc::delaunay::VertexId{vertex_index++};
+            vh->info().metadata.kind = vdc::delaunay::SiteKind::Refined;
+            vh->info().metadata.isosurface_sample.reset();
 
             ++inserted_this_iter;
             ++stats.inserted_points;
@@ -278,6 +331,9 @@ RefinementStats refine_delaunay(Delaunay &dt,
         ++stats.iterations_run;
     }
 
-    reindex_cells(dt);
+    auto reindex_result = reindex_cells(dt);
+    if (!reindex_result) {
+        return reindex_result.error();
+    }
     return stats;
 }

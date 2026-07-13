@@ -37,6 +37,11 @@ target_include_directories(vdc_geometry PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
 target_link_libraries(vdc_geometry PUBLIC vdc_core CGAL::CGAL)
 vdc_configure_target(vdc_geometry)
 
+add_library(vdc_pipeline STATIC src/delaunay/delaunay_state.cpp)
+target_include_directories(vdc_pipeline PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(vdc_pipeline PUBLIC vdc_core vdc_geometry)
+vdc_configure_target(vdc_pipeline)
+
 if(VDC_BUILD_EXTRACTOR)
   find_package(Teem REQUIRED)
 
@@ -60,7 +65,7 @@ if(VDC_BUILD_EXTRACTOR)
     src/vdc_io.cpp
   )
   target_include_directories(vdc_legacy_pipeline PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-  target_link_libraries(vdc_legacy_pipeline PUBLIC vdc_geometry Teem::Teem)
+  target_link_libraries(vdc_legacy_pipeline PUBLIC vdc_pipeline Teem::Teem)
   vdc_configure_target(vdc_legacy_pipeline)
 
   add_executable(vdc-del src/vdc_del_main.cpp)

@@ -42,7 +42,7 @@ SummaryStats collect_summary_stats_delaunay(
     std::size_t isosurface_facet_count = 0;
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
         for (int i = 0; i < 4; ++i) {
-            if (cit->info().facet_is_isosurface[i]) {
+            if (cit->info().metadata.isosurface_facets[i]) {
                 isosurface_facet_count++;
             }
         }

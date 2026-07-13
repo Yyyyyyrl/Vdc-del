@@ -170,7 +170,7 @@ bool cell_vertices_include_dummy(const Delaunay& dt, const Cell_handle& cell) {
     }
     for (int i = 0; i < 4; ++i) {
         Vertex_handle vh = cell->vertex(i);
-        if (dt.is_infinite(vh) || vh->info().is_dummy) {
+        if (dt.is_infinite(vh) || vh->info().is_dummy()) {
             return true;
         }
     }
@@ -181,7 +181,7 @@ template <typename CellPtrLike>
 bool cell_ptr_like_vertices_include_dummy(const Delaunay& dt, const CellPtrLike& cell) {
     for (int i = 0; i < 4; ++i) {
         Vertex_handle vh = cell->vertex(i);
-        if (dt.is_infinite(vh) || vh->info().is_dummy) {
+        if (dt.is_infinite(vh) || vh->info().is_dummy()) {
             return true;
         }
     }
@@ -191,7 +191,7 @@ bool cell_ptr_like_vertices_include_dummy(const Delaunay& dt, const CellPtrLike&
 std::vector<Cell_handle> build_cell_index_vector_local(const Delaunay& dt) {
     std::vector<Cell_handle> cells(static_cast<size_t>(dt.number_of_finite_cells()));
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
-        const int idx = cit->info().index;
+        const int idx = cit->info().metadata.id.legacy_value();
         if (idx >= 0 && static_cast<size_t>(idx) < cells.size()) {
             cells[static_cast<size_t>(idx)] = cit;
         }
@@ -208,7 +208,7 @@ Cell_handle lookup_cell_local(const std::vector<Cell_handle>& cells, int idx) {
 
 Vertex_handle find_vertex_by_index(const Delaunay& dt, int idx) {
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-        if (vit->info().index == idx) {
+        if (vit->info().metadata.id.legacy_value() == idx) {
             return vit;
         }
     }
@@ -293,7 +293,7 @@ void dump_isosurface_facet_example_json(
 
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
         for (int i = 0; i < 4; ++i) {
-            if (!cit->info().facet_is_isosurface[i]) {
+            if (!cit->info().metadata.isosurface_facets[i]) {
                 continue;
             }
             Cell_handle neighbor = cit->neighbor(i);
@@ -311,7 +311,7 @@ void dump_isosurface_facet_example_json(
                 if (dt.is_infinite(nbr_nbr)) {
                     continue;
                 }
-                if (nbr_nbr->info().index == cit->info().index) {
+                if (nbr_nbr->info().metadata.id.legacy_value() == cit->info().metadata.id.legacy_value()) {
                     j_found = j;
                     break;
                 }
@@ -348,7 +348,7 @@ void dump_isosurface_facet_example_json(
         out << "    [\n";
         for (int vi = 0; vi < 4; ++vi) {
             Vertex_handle vh = pos_cell_it->vertex(vi);
-            out << "      {\"index\": " << vh->info().index << ", \"pos\": ";
+            out << "      {\"index\": " << vh->info().metadata.id.legacy_value() << ", \"pos\": ";
             json_write_point(out, vh->point());
             out << "}" << (vi < 3 ? "," : "") << "\n";
         }
@@ -358,7 +358,7 @@ void dump_isosurface_facet_example_json(
         out << "    [\n";
         for (int vi = 0; vi < 4; ++vi) {
             Vertex_handle vh = neg_cell->vertex(vi);
-            out << "      {\"index\": " << vh->info().index << ", \"pos\": ";
+            out << "      {\"index\": " << vh->info().metadata.id.legacy_value() << ", \"pos\": ";
             json_write_point(out, vh->point());
             out << "}" << (vi < 3 ? "," : "") << "\n";
         }
@@ -375,10 +375,10 @@ void dump_isosurface_facet_example_json(
         facet_pts[facet_pt_idx++] = pos_cell_it->vertex(vi)->point();
     }
 
-    const Point cA = pos_cell_it->info().circumcenter;
-    const Point cB = neg_cell->info().circumcenter;
-    const double sA = static_cast<double>(pos_cell_it->info().circumcenter_scalar);
-    const double sB = static_cast<double>(neg_cell->info().circumcenter_scalar);
+    const Point cA = pos_cell_it->info().circumcenter_point();
+    const Point cB = neg_cell->info().circumcenter_point();
+    const double sA = static_cast<double>(pos_cell_it->info().metadata.circumcenter_scalar);
+    const double sB = static_cast<double>(neg_cell->info().metadata.circumcenter_scalar);
     const double sigma = static_cast<double>(param.isovalue);
 
     // Interpolate along Voronoi edge to isovalue.
@@ -395,9 +395,9 @@ void dump_isosurface_facet_example_json(
     }
 
     out << "  \"facet\": {\n";
-    out << "    \"positive_cell_index\": " << pos_cell_it->info().index << ",\n";
+    out << "    \"positive_cell_index\": " << pos_cell_it->info().metadata.id.legacy_value() << ",\n";
     out << "    \"positive_facet_index\": " << pos_facet_idx << ",\n";
-    out << "    \"negative_cell_index\": " << neg_cell->info().index << ",\n";
+    out << "    \"negative_cell_index\": " << neg_cell->info().metadata.id.legacy_value() << ",\n";
     out << "    \"negative_facet_index\": " << neg_facet_idx << ",\n";
     out << "    \"positive_tet_vertices\":\n";
     write_tet_vertices_pos();
@@ -458,7 +458,7 @@ void dump_multicycle_vertex_example_json(
         int best_total_facets = std::numeric_limits<int>::max();
         for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
             if (!vit->info().active) continue;
-            if (vit->info().is_dummy) continue;
+            if (vit->info().is_dummy()) continue;
             const auto& cycles = vit->info().facet_cycles;
             if (cycles.size() != 2) continue;
 
@@ -472,7 +472,7 @@ void dump_multicycle_vertex_example_json(
         if (v == Vertex_handle()) {
             for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
                 if (!vit->info().active) continue;
-                if (vit->info().is_dummy) continue;
+                if (vit->info().is_dummy()) continue;
                 if (vit->info().facet_cycles.size() >= 2) {
                     v = vit;
                     break;
@@ -494,7 +494,7 @@ void dump_multicycle_vertex_example_json(
         return;
     }
 
-    const int vidx = v->info().index;
+    const int vidx = v->info().metadata.id.legacy_value();
     const auto& cycles = v->info().facet_cycles;
 
     out << "  \"vertex_index\": " << vidx << ",\n";
@@ -502,9 +502,13 @@ void dump_multicycle_vertex_example_json(
     json_write_point(out, v->point());
     out << ",\n";
     out << "  \"num_cycles\": " << cycles.size() << ",\n";
-    out << "  \"has_isov_sample\": " << (v->info().has_isov_sample ? "true" : "false") << ",\n";
+    out << "  \"has_isov_sample\": " << (v->info().metadata.isosurface_sample ? "true" : "false") << ",\n";
     out << "  \"isov_sample\": ";
-    json_write_point(out, v->info().isov);
+    json_write_point(
+        out,
+        v->info().metadata.isosurface_sample
+            ? v->info().isosurface_sample_point()
+            : Point(0.0, 0.0, 0.0));
     out << ",\n";
 
     // Delaunay neighborhood quality metrics (helps diagnose slivers / far circumcenters).
@@ -587,7 +591,7 @@ void dump_multicycle_vertex_example_json(
                 if (vh == v) {
                     continue;
                 }
-                if (dt.is_infinite(vh) || vh->info().is_dummy) {
+                if (dt.is_infinite(vh) || vh->info().is_dummy()) {
                     continue;
                 }
                 const Point q = vh->point();
@@ -630,7 +634,7 @@ void dump_multicycle_vertex_example_json(
             for (int i = 0; i < 4; ++i) {
                 Vertex_handle vh = ch->vertex(i);
                 p[i] = vh->point();
-                vid[i] = vh->info().index;
+                vid[i] = vh->info().metadata.id.legacy_value();
             }
 
             const double d01 = min_cell_dihedral_deg(p[0], p[1], p[2], p[3]); // includes all edges
@@ -639,7 +643,7 @@ void dump_multicycle_vertex_example_json(
             min_dihedral_deg = std::min(min_dihedral_deg, d01);
             max_dihedral_deg = std::max(max_dihedral_deg, d01);
 
-            const Point cc = ch->info().circumcenter;
+            const Point cc = ch->info().circumcenter_point();
             const double dx = cc.x() - p[0].x();
             const double dy = cc.y() - p[0].y();
             const double dz = cc.z() - p[0].z();
@@ -648,7 +652,7 @@ void dump_multicycle_vertex_example_json(
             max_circumradius = std::max(max_circumradius, cr);
 
             if (d01 < worst.min_dihedral_deg) {
-                worst.cell_index = ch->info().index;
+                worst.cell_index = ch->info().metadata.id.legacy_value();
                 worst.min_dihedral_deg = d01;
                 worst.circumradius = cr;
                 for (int i = 0; i < 4; ++i) {
@@ -709,7 +713,7 @@ void dump_multicycle_vertex_example_json(
             if (ch == Cell_handle() || dt.is_infinite(ch)) {
                 continue;
             }
-            circumcenters.push_back(ch->info().circumcenter);
+            circumcenters.push_back(ch->info().circumcenter_point());
         }
 
         // Deduplicate exact duplicates (rare but possible in degenerate cases).
@@ -761,10 +765,10 @@ void dump_multicycle_vertex_example_json(
                 continue;
             }
 
-            const Point a = cell->info().circumcenter;
-            const Point b = nbr->info().circumcenter;
-            const double sa = static_cast<double>(cell->info().circumcenter_scalar);
-            const double sb = static_cast<double>(nbr->info().circumcenter_scalar);
+            const Point a = cell->info().circumcenter_point();
+            const Point b = nbr->info().circumcenter_point();
+            const double sa = static_cast<double>(cell->info().metadata.circumcenter_scalar);
+            const double sb = static_cast<double>(nbr->info().metadata.circumcenter_scalar);
             const double sigma = static_cast<double>(param.isovalue);
             if (sa == sb) {
                 continue;
@@ -1527,7 +1531,7 @@ std::vector<KeyedTriangle> collect_cycle_triangles_keyed(
         return triangles;
     }
 
-    const int v_idx = v->info().index;
+    const int v_idx = v->info().metadata.id.legacy_value();
     const auto& cycle_facets = cycles[static_cast<size_t>(cycle_idx)];
     triangles.reserve(cycle_facets.size());
 
@@ -1586,8 +1590,8 @@ std::vector<KeyedTriangle> collect_cycle_triangles_keyed(
             continue;
         }
 
-        const int v1_idx = v1->info().index;
-        const int v2_idx = v2->info().index;
+        const int v1_idx = v1->info().metadata.id.legacy_value();
+        const int v2_idx = v2->info().metadata.id.legacy_value();
         const Point p2 = v1->info().cycle_isovertices[static_cast<size_t>(c1)];
         const Point p3 = v2->info().cycle_isovertices[static_cast<size_t>(c2)];
 
@@ -1762,7 +1766,7 @@ bool write_simple_multi_failure_summary_txt(
         return false;
     }
 
-    const int vertex_index = v->info().index;
+    const int vertex_index = v->info().metadata.id.legacy_value();
     const Point center = v->point();
     const auto& cycles = v->info().facet_cycles;
 
@@ -1941,7 +1945,7 @@ void maybe_dump_selfi_stage(
     const std::vector<Cell_handle>& cell_by_index,
     const char* stage
 ) {
-    const int idx = v->info().index;
+    const int idx = v->info().metadata.id.legacy_value();
     if (!trace_selfi_enabled(idx)) {
         return;
     }
@@ -1977,7 +1981,7 @@ void maybe_dump_selfi_cycle_metadata(
     Vertex_handle v,
     const std::vector<Cell_handle>& cell_by_index
 ) {
-    const int idx = v->info().index;
+    const int idx = v->info().metadata.id.legacy_value();
     if (!trace_selfi_enabled(idx)) {
         return;
     }
@@ -2031,10 +2035,10 @@ void maybe_dump_selfi_cycle_metadata(
                 if (vh == v) {
                     continue;
                 }
-                if (dt.is_infinite(vh) || vh->info().is_dummy) {
+                if (dt.is_infinite(vh) || vh->info().is_dummy()) {
                     continue;
                 }
-                const int delv_idx = vh->info().index;
+                const int delv_idx = vh->info().metadata.id.legacy_value();
                 if (boundary_indices.insert(delv_idx).second) {
                     boundary_delv.push_back(delv_idx);
                 }
@@ -2064,7 +2068,7 @@ void dump_simple_multi_failure_stage(
     const std::vector<Cell_handle>& cell_by_index,
     const char* stage
 ) {
-    const int vertex_index = v->info().index;
+    const int vertex_index = v->info().metadata.id.legacy_value();
     const size_t num_cycles = v->info().facet_cycles.size();
 
     std::error_code ec;
@@ -2241,7 +2245,7 @@ void finalize_multi_isov_trace(
 
     for (Vertex_handle vh : multi_cycle_vertices) {
         if (!vh->info().active) continue;
-        if (vh->info().is_dummy) continue;
+        if (vh->info().is_dummy()) continue;
         if (vh->info().facet_cycles.size() < 2) continue;
 
         const auto& isovertices = vh->info().cycle_isovertices;
@@ -2249,7 +2253,7 @@ void finalize_multi_isov_trace(
             continue;
         }
 
-        final_unresolved.push_back(vh->info().index);
+        final_unresolved.push_back(vh->info().metadata.id.legacy_value());
         dump_multi_isov_trace_case(final_dir, vh, isovertices, dt, cell_by_index, options.use_sep_dir);
     }
 
@@ -2298,7 +2302,7 @@ void fill_move_cap_trace_tet_geometry(
     if (t_facet_idx < 0 || t_facet_idx >= 4) {
         return;
     }
-    if (w0 == Vertex_handle() || dt.is_infinite(w0) || w0->info().is_dummy) {
+    if (w0 == Vertex_handle() || dt.is_infinite(w0) || w0->info().is_dummy()) {
         return;
     }
 
@@ -2328,7 +2332,7 @@ void fill_move_cap_trace_tet_geometry(
     Vertex_handle w3 = Delta->vertex(t_facet_idx);
 
     auto is_valid_vertex = [&](Vertex_handle vh) -> bool {
-        return vh != Vertex_handle() && !dt.is_infinite(vh) && !vh->info().is_dummy;
+        return vh != Vertex_handle() && !dt.is_infinite(vh) && !vh->info().is_dummy();
     };
     if (!is_valid_vertex(w0) || !is_valid_vertex(w1) || !is_valid_vertex(w2) || !is_valid_vertex(w3)) {
         return;
@@ -2336,10 +2340,10 @@ void fill_move_cap_trace_tet_geometry(
 
     out->has_tet_geometry = true;
     out->tet_vertex_indices = {
-        w0->info().index,
-        w1->info().index,
-        w2->info().index,
-        w3->info().index};
+        w0->info().metadata.id.legacy_value(),
+        w1->info().metadata.id.legacy_value(),
+        w2->info().metadata.id.legacy_value(),
+        w3->info().metadata.id.legacy_value()};
     out->tet_points = {
         w0->point(),
         w1->point(),
@@ -2382,7 +2386,7 @@ MoveCapTraceWriteResult write_move_cap_trace_file(
         return result;
     }
 
-    const int vertex_index = v->info().index;
+    const int vertex_index = v->info().metadata.id.legacy_value();
     result.path =
         out_dir / ("move_cap_v" + std::to_string(vertex_index) + "_c" + std::to_string(cycle_idx) + ".txt");
     std::ofstream out(result.path);
@@ -2478,7 +2482,7 @@ void dump_sep_dir_normals_trace(
     std::filesystem::path out_dir(trace_dir);
     std::filesystem::create_directories(out_dir, ec);
 
-    const int vidx = ctx.v0->info().index;
+    const int vidx = ctx.v0->info().metadata.id.legacy_value();
     const std::filesystem::path path =
         out_dir / ("sep_dir_v" + std::to_string(vidx) + "_c" + std::to_string(ctx.cycle_index) + trace_suffix + ".txt");
 

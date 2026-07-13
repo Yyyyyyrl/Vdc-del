@@ -43,6 +43,8 @@
 #include <CGAL/Triangulation_cell_base_with_info_3.h>
 #include <CGAL/Delaunay_triangulation_cell_base_with_circumcenter_3.h> // Cell base with circumcenter support.
 
+#include "delaunay/delaunay_state.h"
+
 //! @brief CGAL Kernel.
 /*!
  * Provides geometric primitives like points, vectors, lines, and planes with
@@ -61,14 +63,10 @@ typedef K::Point_3 Point3;
  */
 struct VertexInfo
 {
-    bool is_dummy;        //!< Flag indicating if this is a dummy vertex added for bounding
-    int voronoiCellIndex; //!< Index of the Voronoi cell dual to this vertex
-    int index;            //!< Unique index of this vertex in the triangulation
+    vdc::delaunay::VertexMetadata metadata;
 
     // ─── Fields for Delaunay-based isosurface extraction ───────────────────────
     bool active;          //!< true if vertex is incident on any isosurface facet
-    Point3 isov;          //!< Isosurface vertex location (if -position_delv_on_isov)
-    bool has_isov_sample; //!< true if `isov` stores a valid isosurface sample point
 
     //! Cycles of isosurface facets around this vertex.
     //! Each cycle is a list of (cell_index, facet_index) pairs representing facets in the cycle.
@@ -79,23 +77,28 @@ struct VertexInfo
 
     //! @brief Default constructor
     VertexInfo()
-        : is_dummy(false),
-          voronoiCellIndex(-1),
-          index(-1),
-          active(false),
-          isov(Point3(0, 0, 0)),
-          has_isov_sample(false)
+        : active(false)
     {}
+
+    [[nodiscard]] bool is_dummy() const noexcept
+    {
+        return metadata.kind == vdc::delaunay::SiteKind::Dummy;
+    }
+
+    [[nodiscard]] Point3 isosurface_sample_point() const
+    {
+        const auto& sample = *metadata.isosurface_sample;
+        return Point3(sample.x, sample.y, sample.z);
+    }
 
     //! @brief Print vertex info for debugging
     template <typename OSTREAM_TYPE>
     void Print(OSTREAM_TYPE & out) const {
         out << "VertexInfo:\n";
-        out << "  Index: " << index << "\n";
-        out << "  Is dummy: " << (is_dummy ? "true" : "false") << "\n";
-        out << "  Voronoi cell index: " << voronoiCellIndex << "\n";
+        out << "  Index: " << metadata.id.legacy_value() << "\n";
+        out << "  Is dummy: " << (is_dummy() ? "true" : "false") << "\n";
         out << "  Active: " << (active ? "true" : "false") << "\n";
-        out << "  Has isov sample: " << (has_isov_sample ? "true" : "false") << "\n";
+        out << "  Has isov sample: " << (metadata.isosurface_sample ? "true" : "false") << "\n";
         out << "  Number of cycles: " << facet_cycles.size() << "\n";
     }
 };
@@ -108,13 +111,12 @@ struct VertexInfo
  */
 struct DelaunayFacetInfo
 {
-    int dualEdgeIndex;           //!< Index of the Voronoi edge dual to this Delaunay facet
     int dualCellEdgeIndex[3];    //!< Indices of Voronoi cell edges for the 3 vertices of this facet
                                  //!< dualCellEdgeIndex[k] is the index of the cell edge dual to this facet
                                  //!< and in the Voronoi cell around the k'th vertex of the facet
 
     //! @brief Constructor to initialize DelaunayFacetInfo with default values
-    DelaunayFacetInfo() : dualEdgeIndex(-1)
+    DelaunayFacetInfo()
     {
         dualCellEdgeIndex[0] = -1;
         dualCellEdgeIndex[1] = -1;
@@ -135,7 +137,6 @@ struct DelaunayFacetInfo
     template <typename OSTREAM_TYPE>
     void Print(OSTREAM_TYPE & out) const {
         out << "DelaunayFacetInfo:\n";
-        out << "  Dual edge index: " << dualEdgeIndex << "\n";
         out << "  Dual cell edge indices: ["
             << dualCellEdgeIndex[0] << ", "
             << dualCellEdgeIndex[1] << ", "
@@ -152,31 +153,34 @@ struct DelaunayFacetInfo
  */
 struct CellInfo
 {
-    int dualVoronoiVertexIndex;     //!< Index of the Voronoi vertex dual to this cell
-    int index;                      //!< Unique index of this cell in the triangulation
+    vdc::delaunay::CellMetadata metadata;
     DelaunayFacetInfo facet_info[4]; //!< Information for each of the 4 facets of this cell
-    int edge_index[4][4];           //!< Global Delaunay edge indices: edge_index[i][j] is the
-                                    //!< index of the edge (vertex i, vertex j). edge_index[i][i] is undefined.
-
-    // ─── Fields for Delaunay-based isosurface extraction ───────────────────────
-    Point3 circumcenter;            //!< Circumcenter of this cell (dual Voronoi vertex location)
-    float circumcenter_scalar;      //!< Scalar value at the circumcenter
-    bool flag_positive;             //!< true if circumcenter_scalar >= isovalue
-    bool facet_is_isosurface[4];    //!< true if facet i crosses the isosurface
 
     //! @brief Constructor to initialize CellInfo with default values
-    CellInfo() : dualVoronoiVertexIndex(-1), index(-1),
-                 circumcenter_scalar(0.0f), flag_positive(false)
+    CellInfo() = default;
+
+    [[nodiscard]] bool is_positive() const noexcept
     {
-        // Initialize edge_index to -1 (undefined)
-        for (int i = 0; i < 4; ++i)
-        {
-            for (int j = 0; j < 4; ++j)
-            {
-                edge_index[i][j] = -1;
-            }
-            facet_is_isosurface[i] = false;
-        }
+        return metadata.sign == vdc::delaunay::CellSign::Positive;
+    }
+
+    void set_positive(bool positive) noexcept
+    {
+        metadata.sign = positive ? vdc::delaunay::CellSign::Positive
+                                 : vdc::delaunay::CellSign::Negative;
+    }
+
+    [[nodiscard]] Point3 circumcenter_point() const
+    {
+        return Point3(
+            metadata.circumcenter.x,
+            metadata.circumcenter.y,
+            metadata.circumcenter.z);
+    }
+
+    void set_circumcenter(const Point3& point)
+    {
+        metadata.circumcenter = vdc::Point3d{point.x(), point.y(), point.z()};
     }
 
     //! @brief Return the index (0, 1, 2, or 3) of the k'th vertex of facet facet_index
@@ -197,16 +201,15 @@ struct CellInfo
     template <typename OSTREAM_TYPE>
     void Print(OSTREAM_TYPE & out) const {
         out << "CellInfo:\n";
-        out << "  Index: " << index << "\n";
-        out << "  Dual Voronoi vertex index: " << dualVoronoiVertexIndex << "\n";
+        out << "  Index: " << metadata.id.legacy_value() << "\n";
         out << "  Facet info count: 4\n";
-        out << "  Circumcenter scalar: " << circumcenter_scalar << "\n";
-        out << "  Flag positive: " << (flag_positive ? "true" : "false") << "\n";
+        out << "  Circumcenter scalar: " << metadata.circumcenter_scalar << "\n";
+        out << "  Flag positive: " << (is_positive() ? "true" : "false") << "\n";
         out << "  Isosurface facets: ["
-            << facet_is_isosurface[0] << ", "
-            << facet_is_isosurface[1] << ", "
-            << facet_is_isosurface[2] << ", "
-            << facet_is_isosurface[3] << "]\n";
+            << metadata.isosurface_facets[0] << ", "
+            << metadata.isosurface_facets[1] << ", "
+            << metadata.isosurface_facets[2] << ", "
+            << metadata.isosurface_facets[3] << "]\n";
     }
 };
 
@@ -339,8 +342,7 @@ OSTREAM_TYPE &operator<<(OSTREAM_TYPE &os, const Cell_handle &ch)
 
     // Print cell info
     os << "Cell_handle[" << &(*ch) << "]:\n";
-    os << "  Info: { index: " << ch->info().index
-       << ", dualVoronoiVertexIndex: " << ch->info().dualVoronoiVertexIndex << " }\n";
+    os << "  Info: { index: " << ch->info().metadata.id.legacy_value() << " }\n";
 
     // Print vertices
     os << "  Vertices:\n";
@@ -352,11 +354,11 @@ OSTREAM_TYPE &operator<<(OSTREAM_TYPE &os, const Cell_handle &ch)
            << vh->point().y() << ", "
            << vh->point().z() << ")";
 
-        if (vh->info().is_dummy)
+        if (vh->info().is_dummy())
         {
             os << " (dummy)";
         }
-        os << " index: " << vh->info().index;
+        os << " index: " << vh->info().metadata.id.legacy_value();
         os << "\n";
     }
 
@@ -432,7 +434,7 @@ OSTREAM_TYPE &operator<<(OSTREAM_TYPE &os, const Delaunay &dt)
 
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit)
     {
-        if (vit->info().is_dummy)
+        if (vit->info().is_dummy())
         {
             dummy_vertices++;
         }
@@ -495,13 +497,12 @@ OSTREAM_TYPE &operator<<(OSTREAM_TYPE &os, const Delaunay &dt)
     int vertex_count = 0;
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit)
     {
-        os << "  [" << vit->info().index << "] ("
+        os << "  [" << vit->info().metadata.id.legacy_value() << "] ("
            << std::fixed << std::setprecision(3)
            << vit->point().x() << ", "
            << vit->point().y() << ", "
            << vit->point().z() << ")"
-           << (vit->info().is_dummy ? " (dummy)" : "")
-           << " voronoi_cell: " << vit->info().voronoiCellIndex
+           << (vit->info().is_dummy() ? " (dummy)" : "")
            << " degree: " << dt.degree(vit)
            << "\n";
 

@@ -38,7 +38,7 @@
 std::vector<Cell_handle> build_cell_index_vector(const Delaunay& dt) {
     std::vector<Cell_handle> cells(static_cast<size_t>(dt.number_of_finite_cells()));
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
-        const int idx = cit->info().index;
+        const int idx = cit->info().metadata.id.legacy_value();
         if (idx >= 0 && static_cast<size_t>(idx) < cells.size()) {
             cells[static_cast<size_t>(idx)] = cit;
         }
@@ -125,23 +125,23 @@ static std::optional<FacetKey> oriented_isosurface_facet_key(const Delaunay& dt,
         return std::nullopt;
     }
 
-    const bool cell0_pos = cell0->info().flag_positive;
-    const bool cell1_pos = cell1->info().flag_positive;
+    const bool cell0_pos = cell0->info().is_positive();
+    const bool cell1_pos = cell1->info().is_positive();
     if (cell0_pos == cell1_pos) {
         return std::nullopt;
     }
 
     if (cell0_pos) {
         // represent an isosurface facet by (positive_cell, facet_index).
-        return FacetKey{cell0->info().index, facet_index0};
+        return FacetKey{cell0->info().metadata.id.legacy_value(), facet_index0};
     }
 
     // Mirror into the positive cell to match the convention.
     const Facet mirror = dt.mirror_facet(facet);
-    if (dt.is_infinite(mirror.first) || !mirror.first->info().flag_positive) {
+    if (dt.is_infinite(mirror.first) || !mirror.first->info().is_positive()) {
         return std::nullopt;
     }
-    return FacetKey{mirror.first->info().index, mirror.second};
+    return FacetKey{mirror.first->info().metadata.id.legacy_value(), mirror.second};
 }
 
 static bool facet_is_valid_for_cycle_matching(
@@ -161,7 +161,7 @@ static bool facet_is_valid_for_cycle_matching(
         return false;
     }
 
-    if (!cell->info().facet_is_isosurface[key.facet_index]) {
+    if (!cell->info().metadata.isosurface_facets[key.facet_index]) {
         return false;
     }
 
@@ -171,7 +171,7 @@ static bool facet_is_valid_for_cycle_matching(
             continue;
         }
         Vertex_handle vh = cell->vertex(i);
-        if (dt.is_infinite(vh) || vh->info().is_dummy) {
+        if (dt.is_infinite(vh) || vh->info().is_dummy()) {
             return false;
         }
     }
@@ -233,7 +233,7 @@ static std::vector<std::pair<FacetKey, FacetKey>> compute_edge_bipolar_matching(
             continue;
         }
 
-        bipolar.push_back(BipolarFacetSlot{key, between_cells[i]->info().flag_positive});
+        bipolar.push_back(BipolarFacetSlot{key, between_cells[i]->info().is_positive()});
     }
 
     if (bipolar.size() < 2 || (bipolar.size() % 2 != 0)) {
@@ -246,7 +246,7 @@ static std::vector<std::pair<FacetKey, FacetKey>> compute_edge_bipolar_matching(
     switch (method) {
         case BIPOLAR_MATCH_METHOD::SEP_NEG:
             // Separate negative regions: between-cell should be POSITIVE
-            // (Algorithm: cell0.flag_positive != flag_separate_negative → skip if not matching)
+            // Skip when the first cell sign does not match the side being separated.
             desired_between_positive = true;
             break;
         case BIPOLAR_MATCH_METHOD::SEP_POS:
@@ -354,10 +354,10 @@ void compute_facet_cycles(Delaunay& dt) {
     // For each active Delaunay vertex v0, match facets on its incident edges
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
         if (!vit->info().active) continue;
-        if (vit->info().is_dummy) continue;
+        if (vit->info().is_dummy()) continue;
         
         const Vertex_handle v0 = vit;
-        const int v0_idx = v0->info().index;
+        const int v0_idx = v0->info().metadata.id.legacy_value();
         
         // Get all incident edges
         incident_edges.clear();
@@ -370,9 +370,9 @@ void compute_facet_cycles(Delaunay& dt) {
             // One of v_a or v_b should be v0
             Vertex_handle v1 = (v_a == v0) ? v_b : v_a;
             if (dt.is_infinite(v1)) continue;
-            if (v1->info().is_dummy) continue;
+            if (v1->info().is_dummy()) continue;
             
-            const int v1_idx = v1->info().index;
+            const int v1_idx = v1->info().metadata.id.legacy_value();
             EdgeKey ekey = EdgeKey::FromVertexIndices(v0_idx, v1_idx);
             
             // Skip if already processed
@@ -422,7 +422,7 @@ void compute_facet_cycles(Delaunay& dt) {
 
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
         if (!vit->info().active) continue;
-        if (vit->info().is_dummy) continue;
+        if (vit->info().is_dummy()) continue;
         const Vertex_handle v_handle = vit;
 
         // Clear any existing cycles
@@ -443,14 +443,14 @@ void compute_facet_cycles(Delaunay& dt) {
             }
 
             for (int i = 0; i < 4; ++i) {
-                if (!ch->info().facet_is_isosurface[i]) continue;
+                if (!ch->info().metadata.isosurface_facets[i]) continue;
                 if (v_local == i) continue;
                 
                 // Check for dummy vertices
                 bool has_dummy = false;
                 for (int j = 0; j < 4; ++j) {
                     if (j == i) continue;
-                    if (ch->vertex(j)->info().is_dummy) {
+                    if (ch->vertex(j)->info().is_dummy()) {
                         has_dummy = true;
                         break;
                     }
@@ -472,7 +472,7 @@ void compute_facet_cycles(Delaunay& dt) {
                     continue;
                 }
 
-                isosurface_facets.push_back(FacetKey{ch->info().index, i});
+                isosurface_facets.push_back(FacetKey{ch->info().metadata.id.legacy_value(), i});
                 isosurface_facet_vslots.push_back(static_cast<int8_t>(facet_vertex_slot));
             }
         }
@@ -590,12 +590,12 @@ Point compute_centroid_of_voronoi_edge_and_isosurface(
         }
 
         // Get circumcenters (dual Voronoi vertices)
-        Point wA = cellA->info().circumcenter;
-        Point wB = cellB->info().circumcenter;
+        Point wA = cellA->info().circumcenter_point();
+        Point wB = cellB->info().circumcenter_point();
 
         // Get scalar values at circumcenters
-        float sA = cellA->info().circumcenter_scalar;
-        float sB = cellB->info().circumcenter_scalar;
+        float sA = cellA->info().metadata.circumcenter_scalar;
+        float sB = cellB->info().metadata.circumcenter_scalar;
 
         // Linear interpolation to find an isovalue crossing point on the Voronoi edge.
         //
@@ -710,7 +710,7 @@ using vdc::geometry::triangles_have_nontrivial_intersection;
  * @param v The vertex whose cycle we're examining
  * @param cycle_idx Index of the cycle within v's facet_cycles
  * @param cycle_isovertex The isovertex position for this cycle
- * @param cell_by_index Cell handles indexed by `cell->info().index`
+ * @param cell_by_index Cell handles indexed by `cell->info().metadata.id.legacy_value()`
  * @return Vector of Triangle_3 objects for this cycle
  */
 static std::vector<Triangle_3> collect_cycle_triangles(
@@ -869,7 +869,7 @@ static std::vector<Triangle_3> collect_cycle_triangles_with_overrides(
 
         // Helper to get isovertex position, checking overrides first
         auto get_isovertex = [&](Vertex_handle vh, int cycle) -> std::optional<Point> {
-            const int vidx = vh->info().index;
+            const int vidx = vh->info().metadata.id.legacy_value();
             auto it = position_overrides.find(vidx);
             if (it != position_overrides.end()) {
                 if (cycle >= 0 && cycle < static_cast<int>(it->second.size())) {
@@ -1077,7 +1077,7 @@ bool check_self_intersection(
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index
 ) {
-    const int v_idx = v->info().index;
+    const int v_idx = v->info().metadata.id.legacy_value();
     const bool trace_details = vdc_debug::trace_selfi_enabled(v_idx) && vdc_debug::trace_selfi_intersection_details_enabled();
     const bool log_within = vdc_debug::log_selfi_within_cycle_vertices();
 
@@ -1411,15 +1411,15 @@ static IsosurfaceEdgeSet build_isosurface_edge_membership_set(const Delaunay& dt
         if (!a->info().active || !b->info().active) {
             return;
         }
-        if (a->info().is_dummy || b->info().is_dummy) {
+        if (a->info().is_dummy() || b->info().is_dummy()) {
             return;
         }
-        edges.insert(EdgeKey::FromVertexIndices(a->info().index, b->info().index));
+        edges.insert(EdgeKey::FromVertexIndices(a->info().metadata.id.legacy_value(), b->info().metadata.id.legacy_value()));
     };
 
     for (auto ch = dt.finite_cells_begin(); ch != dt.finite_cells_end(); ++ch) {
         for (int facet_idx = 0; facet_idx < 4; ++facet_idx) {
-            if (!ch->info().facet_is_isosurface[facet_idx]) {
+            if (!ch->info().metadata.isosurface_facets[facet_idx]) {
                 continue;
             }
             Vertex_handle f0 = ch->vertex((facet_idx + 1) % 4);
@@ -1446,11 +1446,11 @@ static bool is_isosurface_edge_member(
     if (dt.is_infinite(a) || dt.is_infinite(b)) {
         return false;
     }
-    if (a->info().is_dummy || b->info().is_dummy) {
+    if (a->info().is_dummy() || b->info().is_dummy()) {
         return false;
     }
     return isosurface_edges.find(
-               EdgeKey::FromVertexIndices(a->info().index, b->info().index)) !=
+               EdgeKey::FromVertexIndices(a->info().metadata.id.legacy_value(), b->info().metadata.id.legacy_value())) !=
            isosurface_edges.end();
 }
 
@@ -1467,7 +1467,7 @@ static bool strict_preserve_tet_orientation_for_cycle_facet(
     if (t_facet_idx < 0 || t_facet_idx >= 4) {
         return false;
     }
-    if (w0 == Vertex_handle() || dt.is_infinite(w0) || w0->info().is_dummy) {
+    if (w0 == Vertex_handle() || dt.is_infinite(w0) || w0->info().is_dummy()) {
         return false;
     }
 
@@ -1529,8 +1529,8 @@ static bool strict_preserve_tet_orientation_for_cycle_facet(
             dt.is_infinite(e1_a) || dt.is_infinite(e1_b)) {
             continue;
         }
-        if (e0_a->info().is_dummy || e0_b->info().is_dummy ||
-            e1_a->info().is_dummy || e1_b->info().is_dummy) {
+        if (e0_a->info().is_dummy() || e0_b->info().is_dummy() ||
+            e1_a->info().is_dummy() || e1_b->info().is_dummy()) {
             continue;
         }
 
@@ -1561,7 +1561,7 @@ static CycleMoveCapBound compute_cycle_maxdist_to_opposite_face_planes(
     const Vector3* move_dir
 ) {
     CycleMoveCapBound out;
-    if (v == Vertex_handle() || !v->info().active || v->info().is_dummy) {
+    if (v == Vertex_handle() || !v->info().active || v->info().is_dummy()) {
         return out;
     }
 
@@ -1579,7 +1579,7 @@ static CycleMoveCapBound compute_cycle_maxdist_to_opposite_face_planes(
     constexpr double kDirectionGateEps = 1e-12;
     const bool directional_gate_enabled = strict_enabled && move_dir != nullptr;
     const Vector3 dir = (move_dir != nullptr ? *move_dir : Vector3(0.0, 0.0, 0.0));
-    const bool trace = vdc_debug::trace_selfi_enabled(v->info().index);
+    const bool trace = vdc_debug::trace_selfi_enabled(v->info().metadata.id.legacy_value());
     const std::string trace_dir = trace ? vdc_debug::trace_selfi_dump_dir() : std::string();
     const bool dump_trace = trace && !trace_dir.empty();
     std::vector<MoveCapTraceCandidate> trace_candidates;
@@ -1646,7 +1646,7 @@ static CycleMoveCapBound compute_cycle_maxdist_to_opposite_face_planes(
                 }
                 continue;
             }
-            row.delta_cell_index = Delta->info().index;
+            row.delta_cell_index = Delta->info().metadata.id.legacy_value();
             if (t_facet_idx < 0 || t_facet_idx >= 4) {
                 if (dump_trace) {
                     row.reason = "invalid_t_facet";
@@ -1772,7 +1772,7 @@ static CycleMoveCapBound compute_cycle_maxdist_to_opposite_face_planes(
             trace_candidates,
             trace_dir);
         if (trace_write.wrote) {
-            DEBUG_PRINT("[DEL-MOVE-CAP-TRACE] v=" << v->info().index
+            DEBUG_PRINT("[DEL-MOVE-CAP-TRACE] v=" << v->info().metadata.id.legacy_value()
                         << " cycle=" << cycle_idx
                         << " file=" << trace_write.path.string()
                         << " candidates=" << trace_write.candidates
@@ -1800,7 +1800,7 @@ static bool cycle_move_reverses_acute_dihedral_tet_orientation(
     const Point& moved_position,
     const StrictTetPreservationContext& strict_context
 ) {
-    if (v == Vertex_handle() || !v->info().active || v->info().is_dummy) {
+    if (v == Vertex_handle() || !v->info().active || v->info().is_dummy()) {
         return false;
     }
     if (v->info().facet_cycles.size() < 2) {
@@ -1870,7 +1870,7 @@ static bool cycle_move_reverses_acute_dihedral_tet_orientation(
                 const Cell_handle tprime_neigh = Delta->neighbor(tprime_facet_idx);
                 if (tprime_neigh != Cell_handle() && !dt.is_infinite(tprime_neigh)) {
                     tprime_is_isosurface =
-                        (Delta->info().flag_positive != tprime_neigh->info().flag_positive);
+                        (Delta->info().is_positive() != tprime_neigh->info().is_positive());
                 }
                 if (!tprime_is_isosurface) {
                     continue;
@@ -1944,8 +1944,8 @@ static int apply_dihedral_orientation_gate_to_positions(
             ++clamped;
         }
     }
-    if (clamped > 0 && vdc_debug::trace_selfi_enabled(v->info().index)) {
-        DEBUG_PRINT("[DEL-MOVE-GATE] v=" << v->info().index
+    if (clamped > 0 && vdc_debug::trace_selfi_enabled(v->info().metadata.id.legacy_value())) {
+        DEBUG_PRINT("[DEL-MOVE-GATE] v=" << v->info().metadata.id.legacy_value()
                     << " clamped " << clamped
                     << " cycle move(s) to Delaunay site.");
     }
@@ -1992,10 +1992,10 @@ static CycleBoundaryInfo gather_cycle_boundary_info(
             if (vh == v0) {
                 continue;
             }
-            if (dt.is_infinite(vh) || vh->info().is_dummy) {
+            if (dt.is_infinite(vh) || vh->info().is_dummy()) {
                 continue;
             }
-            const int idx = vh->info().index;
+            const int idx = vh->info().metadata.id.legacy_value();
             if (boundary_indices.insert(idx).second) {
                 out.boundary_verts.push_back(vh);
             }
@@ -2030,7 +2030,7 @@ static std::unordered_set<int> collect_incident_finite_cell_indices_for_vertex(
         if (ch == Cell_handle() || dt.is_infinite(ch)) {
             continue;
         }
-        out.insert(ch->info().index);
+        out.insert(ch->info().metadata.id.legacy_value());
     }
     return out;
 }
@@ -2054,7 +2054,7 @@ static bool are_cycle_cells_separated_from_cellA(
         return true;
     }
 
-    const int cellA_idx = cellA->info().index;
+    const int cellA_idx = cellA->info().metadata.id.legacy_value();
     if (!incident_cell_indices.count(cellA_idx)) {
         return true;
     }
@@ -2075,18 +2075,18 @@ static bool are_cycle_cells_separated_from_cellA(
         if (facet_idx < 0 || facet_idx >= 4) {
             continue;
         }
-        if (!incident_cell_indices.count(cell_pos->info().index)) {
+        if (!incident_cell_indices.count(cell_pos->info().metadata.id.legacy_value())) {
             continue;
         }
 
-        if (visited.insert(cell_pos->info().index).second) {
+        if (visited.insert(cell_pos->info().metadata.id.legacy_value()).second) {
             stackB.push_back(cell_pos);
         }
 
         Cell_handle cell_neg = cell_pos->neighbor(facet_idx);
         if (cell_neg != Cell_handle() && !dt.is_infinite(cell_neg) &&
-            incident_cell_indices.count(cell_neg->info().index)) {
-            visited.insert(cell_neg->info().index);
+            incident_cell_indices.count(cell_neg->info().metadata.id.legacy_value())) {
+            visited.insert(cell_neg->info().metadata.id.legacy_value());
         }
     }
 
@@ -2098,7 +2098,7 @@ static bool are_cycle_cells_separated_from_cellA(
             continue;
         }
 
-        if (cellB->info().index == cellA_idx) {
+        if (cellB->info().metadata.id.legacy_value() == cellA_idx) {
             return false;
         }
 
@@ -2108,7 +2108,7 @@ static bool are_cycle_cells_separated_from_cellA(
             if (cellC == Cell_handle() || dt.is_infinite(cellC)) {
                 continue;
             }
-            const int idxC = cellC->info().index;
+            const int idxC = cellC->info().metadata.id.legacy_value();
             if (!incident_cell_indices.count(idxC)) {
                 continue;
             }
@@ -2152,7 +2152,7 @@ static std::vector<std::vector<char>> determine_cycle_separation_matrix(
             if (cj == Cell_handle() || dt.is_infinite(cj)) {
                 continue;
             }
-            if (!incident_cell_indices.count(cj->info().index)) {
+            if (!incident_cell_indices.count(cj->info().metadata.id.legacy_value())) {
                 continue;
             }
             reference_cell_by_cycle[static_cast<size_t>(j)] = cj;
@@ -2227,8 +2227,8 @@ static CycleFoldoverEdgeInfo detect_cycle_crossover_edge_direction(
             return;
         }
 
-        const int ia = va->info().index;
-        const int ib = vb->info().index;
+        const int ia = va->info().metadata.id.legacy_value();
+        const int ib = vb->info().metadata.id.legacy_value();
         const EdgeKey key = EdgeKey::FromVertexIndices(ia, ib);
         auto& rec = edge_multiplicity[key];
         ++rec.count;
@@ -2273,7 +2273,7 @@ static CycleFoldoverEdgeInfo detect_cycle_crossover_edge_direction(
         count_cycle_edge(facet_vhs[2], facet_vhs[0]);
     }
 
-    const int v0_index = v0->info().index;
+    const int v0_index = v0->info().metadata.id.legacy_value();
     int candidates_ge4 = 0;
     for (const auto& kv : edge_multiplicity) {
         const EdgeKey& edge_key = kv.first;
@@ -2410,7 +2410,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
         }
     }
 
-    const bool trace = vdc_debug::trace_selfi_enabled(v0->info().index);
+    const bool trace = vdc_debug::trace_selfi_enabled(v0->info().metadata.id.legacy_value());
     const std::string trace_dir = trace ? vdc_debug::trace_selfi_dump_dir() : std::string();
     const bool dump_file = trace && !trace_dir.empty();
 
@@ -2420,7 +2420,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
         std::error_code ec;
         std::filesystem::path out_dir(trace_dir);
         std::filesystem::create_directories(out_dir, ec);
-        const int vidx = v0->info().index;
+        const int vidx = v0->info().metadata.id.legacy_value();
         const std::filesystem::path path =
             out_dir / ("sim_cyc_v" + std::to_string(vidx) + "_c" + std::to_string(cycle_index) + ".txt");
         trace_out.open(path);
@@ -2466,7 +2466,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
             // Mirror cell info (tet on non-cycle side).
             int mc_idx_val = -1;
             if (i < static_cast<int>(mc_cells.size()) && mc_cells[static_cast<size_t>(i)] != Cell_handle()) {
-                mc_idx_val = mc_cells[static_cast<size_t>(i)]->info().index;
+                mc_idx_val = mc_cells[static_cast<size_t>(i)]->info().metadata.id.legacy_value();
             }
 
             trace_out << "facet idx=" << i
@@ -2481,7 +2481,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
 
         // Dump the shared tet geometry if a replacement is happening.
         if (shared_tet != Cell_handle() && !dt.is_infinite(shared_tet)) {
-            trace_out << "shared_tet cell=" << shared_tet->info().index;
+            trace_out << "shared_tet cell=" << shared_tet->info().metadata.id.legacy_value();
             for (int k = 0; k < 4; ++k) {
                 Vertex_handle vh = shared_tet->vertex(k);
                 if (vh != Vertex_handle() && !dt.is_infinite(vh)) {
@@ -2535,7 +2535,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
 
             mirror_cells[static_cast<size_t>(i)] = mirror_cell;
             mirror_facet_indices[static_cast<size_t>(i)] = mirror.second;
-            const int mc_idx = mirror_cell->info().index;
+            const int mc_idx = mirror_cell->info().metadata.id.legacy_value();
             mirror_cell_to_facet_indices[mc_idx].push_back(i);
         }
 
@@ -2586,7 +2586,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
                     auto append_option = [&](Cell_handle option_cell, int option_fi) {
                         if (option_cell == Cell_handle() || dt.is_infinite(option_cell)) return;
                         if (option_fi < 0 || option_fi >= 4) return;
-                        const int option_cell_idx = option_cell->info().index;
+                        const int option_cell_idx = option_cell->info().metadata.id.legacy_value();
                         for (int opt = 0; opt < option_count; ++opt) {
                             if (options[static_cast<size_t>(opt)].cell_idx == option_cell_idx &&
                                 options[static_cast<size_t>(opt)].facet_idx == option_fi) {
@@ -2603,7 +2603,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
 
                     const Facet replacement_facet(cand_tet, repl_fi);
                     const Facet replacement_mirror = dt.mirror_facet(replacement_facet);
-                    if (cand_tet->info().flag_positive) {
+                    if (cand_tet->info().is_positive()) {
                         append_option(cand_tet, repl_fi);
                         append_option(replacement_mirror.first, replacement_mirror.second);
                     } else {
@@ -2665,11 +2665,11 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
         if (trace) {
             const auto& fi = result[static_cast<size_t>(replace_i)];
             const auto& fj = result[static_cast<size_t>(replace_j)];
-            DEBUG_PRINT("[DEL-SIMPLIFY-CYCLE] v=" << v0->info().index
+            DEBUG_PRINT("[DEL-SIMPLIFY-CYCLE] v=" << v0->info().metadata.id.legacy_value()
                         << " cycle=" << cycle_index
                         << " replacing facets (" << fi.first << "," << fi.second << ")"
                         << " and (" << fj.first << "," << fj.second << ")"
-                        << " via shared tet (cell " << shared_tet->info().index << ")"
+                        << " via shared tet (cell " << shared_tet->info().metadata.id.legacy_value() << ")"
                         << " with (" << new_cell_idx << "," << new_facet_idx << ")"
                         << " facet_count " << result.size() << " -> " << (result.size() - 1));
         }
@@ -2679,7 +2679,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
             const auto& fj = result[static_cast<size_t>(replace_j)];
             trace_out << "replace f=(" << fi.first << "," << fi.second << ")"
                       << " f'=(" << fj.first << "," << fj.second << ")"
-                      << " shared_tet=" << shared_tet->info().index
+                      << " shared_tet=" << shared_tet->info().metadata.id.legacy_value()
                       << " f''=(" << new_cell_idx << "," << new_facet_idx << ")\n\n";
         }
 
@@ -2718,7 +2718,7 @@ static std::vector<std::pair<int,int>> simplify_cycle_facets(
     }
 
     if (trace && result.size() < cycle_facets.size()) {
-        DEBUG_PRINT("[DEL-SIMPLIFY-CYCLE] v=" << v0->info().index
+        DEBUG_PRINT("[DEL-SIMPLIFY-CYCLE] v=" << v0->info().metadata.id.legacy_value()
                     << " cycle=" << cycle_index
                     << " simplified " << cycle_facets.size()
                     << " -> " << result.size() << " facets");
@@ -2758,7 +2758,7 @@ bool compute_cycle_separating_direction(
         return false;
     }
 
-    const bool trace = vdc_debug::trace_selfi_enabled(v0->info().index);
+    const bool trace = vdc_debug::trace_selfi_enabled(v0->info().metadata.id.legacy_value());
     const std::string trace_dir = trace ? vdc_debug::trace_selfi_dump_dir() : std::string();
     const bool dump_normals = trace && !trace_dir.empty();
     const auto& all_cycles = v0->info().facet_cycles;
@@ -2862,7 +2862,7 @@ bool compute_cycle_separating_direction(
             dot_to_opposite = -dot_to_opposite;
         }
 
-        const Vector3 to_circumcenter(facet_verts[0], cell->info().circumcenter);
+        const Vector3 to_circumcenter(facet_verts[0], cell->info().circumcenter_point());
         const double dot_to_circumcenter = vec_dot(normal, to_circumcenter);
 
         if (trace) {
@@ -2874,7 +2874,7 @@ bool compute_cycle_separating_direction(
             }
         }
 
-        const int cell_sign = cell->info().flag_positive ? +1 : -1;
+        const int cell_sign = cell->info().is_positive() ? +1 : -1;
         int neighbor_cell_index = -1;
         int neighbor_facet_index = -1;
         int neighbor_sign = 0;
@@ -2882,8 +2882,8 @@ bool compute_cycle_separating_direction(
         Cell_handle neighbor_cell = mirror.first;
         neighbor_facet_index = mirror.second;
         if (neighbor_cell != Cell_handle() && !dt.is_infinite(neighbor_cell)) {
-            neighbor_cell_index = neighbor_cell->info().index;
-            neighbor_sign = neighbor_cell->info().flag_positive ? +1 : -1;
+            neighbor_cell_index = neighbor_cell->info().metadata.id.legacy_value();
+            neighbor_sign = neighbor_cell->info().is_positive() ? +1 : -1;
         }
 
         bool normal_flip_applied = false;
@@ -2928,9 +2928,9 @@ bool compute_cycle_separating_direction(
             e.normal_flip_applied = normal_flip_applied;
             for (int k = 0; k < 3; ++k) {
                 e.facet_p[k] = facet_verts[static_cast<size_t>(k)];
-                e.facet_vidx[k] = facet_vhs[static_cast<size_t>(k)]->info().index;
+                e.facet_vidx[k] = facet_vhs[static_cast<size_t>(k)]->info().metadata.id.legacy_value();
             }
-            e.opposite_vidx = opposite_vh->info().index;
+            e.opposite_vidx = opposite_vh->info().metadata.id.legacy_value();
             e.opposite_p = opposite_vh->point();
             e.nx = normal.x();
             e.ny = normal.y();
@@ -2996,7 +2996,7 @@ bool compute_cycle_separating_direction(
     // If center is very close to origin, normals span all directions - no separation
     if (center_len < eps) {
         if (trace) {
-            DEBUG_PRINT("[DEL-SEP-DIR] v=" << v0->info().index
+            DEBUG_PRINT("[DEL-SEP-DIR] v=" << v0->info().metadata.id.legacy_value()
                         << " facets=" << cycle_facets.size()
                         << " used=" << normals_as_points.size()
                         << " circumcenter_across=" << circumcenter_across_count
@@ -3014,7 +3014,7 @@ bool compute_cycle_separating_direction(
     separation_direction[2] = static_cast<float>(cz / center_len);
 
     if (trace) {
-        DEBUG_PRINT("[DEL-SEP-DIR] v=" << v0->info().index
+        DEBUG_PRINT("[DEL-SEP-DIR] v=" << v0->info().metadata.id.legacy_value()
                     << " facets=" << cycle_facets.size()
                     << " used=" << normals_as_points.size()
                     << " circumcenter_across=" << circumcenter_across_count
@@ -3102,19 +3102,19 @@ static bool try_separate_cycle_pair_positions_A(
     new_vposA = vposA;
     new_vposB = vposB;
 
-    const bool trace = vdc_debug::trace_selfi_enabled(v0->info().index);
+    const bool trace = vdc_debug::trace_selfi_enabled(v0->info().metadata.id.legacy_value());
 
     // First check: do current positions already satisfy bisecting plane separation?
     if (bisecting_plane_separates_cycle_boundaries(cycleA, cycleB, vposA, vposB)) {
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-A] v=" << v0->info().index
+            DEBUG_PRINT("[DEL-SELFI-A] v=" << v0->info().metadata.id.legacy_value()
                         << " pair(" << cycleA_index << "," << cycleB_index << ") bisect-plane: PASS");
         }
         return true;
     }
 
     if (trace) {
-        DEBUG_PRINT("[DEL-SELFI-A] v=" << v0->info().index
+        DEBUG_PRINT("[DEL-SELFI-A] v=" << v0->info().metadata.id.legacy_value()
                     << " pair(" << cycleA_index << "," << cycleB_index << ") bisect-plane: FAIL");
 
         const Vector3 normal_raw(vposB, vposA);
@@ -3140,7 +3140,7 @@ static bool try_separate_cycle_pair_positions_A(
                 }
                 if (d < min_dot_A) {
                     min_dot_A = d;
-                    min_dot_A_vidx = vh->info().index;
+                    min_dot_A_vidx = vh->info().metadata.id.legacy_value();
                 }
             }
 
@@ -3155,7 +3155,7 @@ static bool try_separate_cycle_pair_positions_A(
                 }
                 if (d > max_dot_B) {
                     max_dot_B = d;
-                    max_dot_B_vidx = vh->info().index;
+                    max_dot_B_vidx = vh->info().metadata.id.legacy_value();
                 }
             }
 
@@ -3230,7 +3230,7 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
     // For 2-cycle vertices, try both reflection directions and pick the one that actually
     // resolves (or strictly reduces) the local self-intersection count (tie-break by minimal movement).
 	    if (num_cycles == 2) {
-	        const bool trace = vdc_debug::trace_selfi_enabled(v->info().index);
+	        const bool trace = vdc_debug::trace_selfi_enabled(v->info().metadata.id.legacy_value());
 	        const Point center = v->point();
 
 	        struct CandidateA2 {
@@ -3346,7 +3346,7 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
 	                static_cast<int>(st[0].has_foldover_edge) + static_cast<int>(st[1].has_foldover_edge);
 
 	            if (trace) {
-	                DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().index
+	                DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().metadata.id.legacy_value()
 	                            << " sep_dir_precheck: "
 	                            << "c0 foldover=" << (st[0].has_foldover_edge ? "yes" : "no")
 	                            << " candidates_ge4=" << fold_candidates0
@@ -3405,7 +3405,7 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
         const int baseline_intersections = count_self_intersection_pairs(
             v, baseline_positions, dt, cell_by_index);
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().index
+            DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().metadata.id.legacy_value()
                         << " baseline intersections=" << baseline_intersections);
         }
 
@@ -3422,7 +3422,7 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
             const bool improved =
                 (!resolved) && (baseline_intersections > 0) && (cand.intersections < baseline_intersections);
             if (trace) {
-                DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().index
+                DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().metadata.id.legacy_value()
                             << " " << cand.label << ": "
                             << "bisect-plane-after=" << (bisect_ok ? "PASS" : "FAIL")
                             << " intersections=" << cand.intersections
@@ -3548,7 +3548,7 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
 	    // If pairwise reflections don't fully resolve, also try per-cycle reflection candidates
 	    // (still diametric through the Delaunay site) and keep a candidate that resolves or strictly
 	    // reduces the number of local self-intersection pairs.
-	        const bool trace = vdc_debug::trace_selfi_enabled(v->info().index);
+	        const bool trace = vdc_debug::trace_selfi_enabled(v->info().metadata.id.legacy_value());
 	        const Point center = v->point();
 
         struct CandidateAN {
@@ -3561,7 +3561,7 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
         const int baseline_intersections = count_self_intersection_pairs(
             v, baseline_positions, dt, cell_by_index);
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-A] v=" << v->info().index
+            DEBUG_PRINT("[DEL-SELFI-A] v=" << v->info().metadata.id.legacy_value()
                         << " baseline intersections=" << baseline_intersections);
         }
 
@@ -3659,7 +3659,7 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
             const bool improved =
                 (!resolved) && (baseline_intersections > 0) && (cand.intersections < baseline_intersections);
             if (trace) {
-                DEBUG_PRINT("[DEL-SELFI-A] v=" << v->info().index
+                DEBUG_PRINT("[DEL-SELFI-A] v=" << v->info().metadata.id.legacy_value()
                             << " " << cand.label
                             << ": intersections=" << cand.intersections
                             << "/" << baseline_intersections
@@ -3803,14 +3803,14 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
     if (num_cycles < 2) {
         return {ResolutionStatus::NOT_NEEDED, ResolutionStrategy::NONE};
     }
-    const bool trace = vdc_debug::trace_selfi_enabled(v->info().index);
+    const bool trace = vdc_debug::trace_selfi_enabled(v->info().metadata.id.legacy_value());
 
     // Cheap sufficient-condition filter: if all cycles are separated by bisecting planes and
     // each cycle fan is too small to self-intersect internally, skip expensive triangle tests.
     if (multicycle_is_definitely_separated_by_bisecting_planes(
             v, cycle_isovertices, dt, cell_by_index)) {
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().index
+            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
                         << ": skipped (bisect-plane sufficient condition).");
         }
         return {ResolutionStatus::NOT_NEEDED, ResolutionStrategy::NONE};
@@ -3818,7 +3818,7 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
 
     if (!check_self_intersection(v, cycle_isovertices, dt, cell_by_index)) {
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().index
+            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
                         << ": no self-intersection detected.");
         }
         return {ResolutionStatus::NOT_NEEDED, ResolutionStrategy::NONE};
@@ -3827,7 +3827,7 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
     const std::vector<Point> baseline_positions = cycle_isovertices;
     const auto witness = find_self_intersection_witness(v, baseline_positions, dt, cell_by_index);
     if (trace) {
-        DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().index
+        DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
                     << ": detected self-intersection (cycles=" << num_cycles << ").");
         for (int c = 0; c < num_cycles; ++c) {
             const Point& p = baseline_positions[static_cast<size_t>(c)];
@@ -3853,7 +3853,7 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
     if (options.foldover && witness && witness->cycle0 == witness->cycle1) {
         const int fold_cycle = witness->cycle0;
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().index
+            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
                         << ": within-cycle witness in cycle " << fold_cycle
                         << " -> attempting deterministic fan foldover resolution.");
         }
@@ -3861,7 +3861,7 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
         const ResolutionResult foldover_result = try_resolve_cycle_fan_foldover_at_vertex_cycle(
             v, fold_cycle, cycle_isovertices, dt, cell_by_index, foldover_sphere_radius, strict_context);
         if (foldover_result.status == ResolutionStatus::RESOLVED) {
-            DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().index
+            DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().metadata.id.legacy_value()
                         << " resolved by deterministic fan foldover (cycles=" << num_cycles << ").");
             vdc_debug::maybe_dump_selfi_stage(dt, v, cycle_isovertices, cell_by_index, "fan");
             return foldover_result;
@@ -3882,7 +3882,7 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
             options.use_sep_dir,
             strict_context);
     if (separation_result.status == ResolutionStatus::RESOLVED) {
-        DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().index
+        DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().metadata.id.legacy_value()
                     << " resolved by geometric separation (cycles=" << num_cycles << ").");
         if (trace) {
             for (int c = 0; c < num_cycles; ++c) {
@@ -3899,7 +3899,7 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
         return separation_result;
     }
     if (trace) {
-        DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().index
+        DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
                     << ": geometric separation failed.");
         if (const auto w = find_self_intersection_witness(v, cycle_isovertices, dt, cell_by_index)) {
             DEBUG_PRINT("[DEL-SELFI-TRACE]   geometric witness: cycle(" << w->cycle0 << "," << w->cycle1
@@ -3909,7 +3909,7 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
     vdc_debug::maybe_dump_selfi_stage(dt, v, cycle_isovertices, cell_by_index, "A");
 
     if (trace || vdc_debug::log_unresolved_A_vertices()) {
-        DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().index
+        DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().metadata.id.legacy_value()
                     << " unresolved by A-separation (cycles=" << num_cycles << ").");
     }
 
@@ -3919,7 +3919,7 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
         !options.multi_isov_trace_dir.empty() &&
         separation_result.status == ResolutionStatus::UNRESOLVED &&
         local_unresolved_dumped_vertices) {
-        const int vidx = v->info().index;
+        const int vidx = v->info().metadata.id.legacy_value();
         if (local_unresolved_dumped_vertices->insert(vidx).second) {
             const std::filesystem::path out_dir =
                 std::filesystem::path(options.multi_isov_trace_dir) / "local";
@@ -4014,7 +4014,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
         // Skip inactive vertices and boundary dummy vertices.
         if (!vit->info().active) continue;
-        if (vit->info().is_dummy) continue;
+        if (vit->info().is_dummy()) continue;
 
         auto& cycles = vit->info().facet_cycles;
         auto& isovertices = vit->info().cycle_isovertices;
@@ -4032,10 +4032,8 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
             // ----------------------------------------------------------------
             // Prefer the precomputed isosurface sample point when available.
             // Refinement-inserted vertices may not have a cube-derived sample.
-            if (vit->info().has_isov_sample) {
-                // The isosurface sample point is stored in vit->info().isov.
-                // When -position_delv_on_isov is enabled, this equals cube_center.
-                isovertices[0] = vit->info().isov;
+            if (vit->info().metadata.isosurface_sample) {
+                isovertices[0] = vit->info().isosurface_sample_point();
             } else {
                 // Fallback: compute centroid of Voronoi-edge/isovalue intersections for this cycle.
                 isovertices[0] = compute_centroid_of_voronoi_edge_and_isosurface(
@@ -4067,7 +4065,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                                   grid_physical_spacing(grid, 1),
                                   grid_physical_spacing(grid, 2)})
                     : compute_sphere_radius(vit, dt, grid, sep_split, supersample_r);
-                const bool trace_cap = vdc_debug::trace_selfi_enabled(vit->info().index);
+                const bool trace_cap = vdc_debug::trace_selfi_enabled(vit->info().metadata.id.legacy_value());
                 if (trace_cap) {
                     // For traced multi-cycle vertices, always dump cycle metadata even when
                     // this vertex has no local Stage-2 self-intersection.
@@ -4178,7 +4176,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                             : sphere_radius);
 
                     if (trace_cap) {
-                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().index
+                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().metadata.id.legacy_value()
                                     << " cycle=" << c
                                     << " r1=" << sphere_radius
                                     << " maxdist=" << plan.maxdist
@@ -4239,7 +4237,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     }
 
                     if (trace_cap) {
-                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().index
+                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().metadata.id.legacy_value()
                                     << " two-cycle placement: fold_count=" << fold_count
                                     << " f0=" << (f0 ? "1" : "0")
                                     << " f1=" << (f1 ? "1" : "0"));
@@ -4261,7 +4259,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     if (!plans[c].has_sep_dir &&
                         squared_distance(plans[c].projected, cube_center) <= 1e-24 &&
                         trace_cap) {
-                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().index
+                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().metadata.id.legacy_value()
                                     << " cycle=" << c
                                     << " no separating direction; fallback to DelV center");
                     }
@@ -4312,7 +4310,7 @@ static std::vector<Vertex_handle> collect_foldover_boundary_vertices_around_mult
         if (mh == Vertex_handle()) {
             continue;
         }
-        if (!mh->info().active || mh->info().is_dummy) {
+        if (!mh->info().active || mh->info().is_dummy()) {
             continue;
         }
         const auto& mcycles = mh->info().facet_cycles;
@@ -4332,10 +4330,10 @@ static std::vector<Vertex_handle> collect_foldover_boundary_vertices_around_mult
                 if (bh == Vertex_handle()) {
                     continue;
                 }
-                if (!bh->info().active || bh->info().is_dummy) {
+                if (!bh->info().active || bh->info().is_dummy()) {
                     continue;
                 }
-                const int idx = bh->info().index;
+                const int idx = bh->info().metadata.id.legacy_value();
                 if (seen.insert(idx).second) {
                     out.push_back(bh);
                 }
@@ -4386,7 +4384,7 @@ static std::vector<Vertex_handle> resolve_multicycle_self_intersections(
 	        // Process each multi-cycle vertex for self-intersection.
 	        for (Vertex_handle vh : multi_cycle_vertices) {
 	            if (!vh->info().active) continue;
-	            if (vh->info().is_dummy) continue;
+	            if (vh->info().is_dummy()) continue;
 	            if (vh->info().facet_cycles.size() < 2) continue;
 
 	            auto& isovertices = vh->info().cycle_isovertices;
@@ -4429,7 +4427,7 @@ static std::vector<Vertex_handle> resolve_multicycle_self_intersections(
 	            const ResolutionStatus status = result.status;
 	            if (status == ResolutionStatus::RESOLVED ||
 	                status == ResolutionStatus::UNRESOLVED) {
-                if (modified_multi_cycle_indices.insert(vh->info().index).second) {
+                if (modified_multi_cycle_indices.insert(vh->info().metadata.id.legacy_value()).second) {
                     modified_multi_cycle_vertices.push_back(vh);
                 }
             }
@@ -4448,7 +4446,7 @@ static std::vector<Vertex_handle> resolve_multicycle_self_intersections(
                 if (vh == Vertex_handle()) {
                     continue;
                 }
-                if (!vh->info().active || vh->info().is_dummy) {
+                if (!vh->info().active || vh->info().is_dummy()) {
                     continue;
                 }
 
@@ -4539,7 +4537,7 @@ static std::vector<VertexCycleRef> collect_suspect_cycle_fans_by_normal_inconsis
 
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
         if (!vit->info().active) continue;
-        if (vit->info().is_dummy) continue;
+        if (vit->info().is_dummy()) continue;
 
         const auto& cycles = vit->info().facet_cycles;
         if (cycles.empty()) continue;
@@ -4574,7 +4572,7 @@ static std::vector<VertexCycleRef> collect_suspect_cycle_fans_by_normal_inconsis
                         ok = false;
                         break;
                     }
-                    if (dt.is_infinite(vh) || vh->info().is_dummy || !vh->info().active) {
+                    if (dt.is_infinite(vh) || vh->info().is_dummy() || !vh->info().active) {
                         ok = false;
                         break;
                     }
@@ -4656,8 +4654,8 @@ static std::vector<VertexCycleRef> collect_suspect_cycle_fans_by_normal_inconsis
         suspects.begin(),
         suspects.end(),
         [](const VertexCycleRef& a, const VertexCycleRef& b) {
-            const int ai = (a.v == Vertex_handle()) ? -1 : a.v->info().index;
-            const int bi = (b.v == Vertex_handle()) ? -1 : b.v->info().index;
+            const int ai = (a.v == Vertex_handle()) ? -1 : a.v->info().metadata.id.legacy_value();
+            const int bi = (b.v == Vertex_handle()) ? -1 : b.v->info().metadata.id.legacy_value();
             if (ai != bi) return ai < bi;
             return a.cycle < b.cycle;
         });
@@ -4748,7 +4746,7 @@ static ResolutionResult try_resolve_cycle_fan_foldover_at_vertex_cycle(
     //  - we only apply it when there is already a detected within-cycle intersection,
     //  - we only move one cycle isovertex at a time,
     //  - and we revert to baseline if the move does not eliminate the local self-intersection.
-    const bool trace = vdc_debug::trace_selfi_enabled(v->info().index);
+    const bool trace = vdc_debug::trace_selfi_enabled(v->info().metadata.id.legacy_value());
     const Point center = v->point();
     const std::vector<Point> baseline_positions = cycle_isovertices;
 
@@ -4839,7 +4837,7 @@ static ResolutionResult try_resolve_cycle_fan_foldover_at_vertex_cycle(
         const bool within_ok = !cycle_fan_has_within_cycle_intersection(
             dt, v, cycle_idx, cand, cell_by_index);
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-FAN] v=" << v->info().index
+            DEBUG_PRINT("[DEL-SELFI-FAN] v=" << v->info().metadata.id.legacy_value()
                         << " cycle=" << cycle_idx
                         << " " << dir_label
                         << " sign=" << (sign > 0.0 ? "+" : "-")
@@ -4906,7 +4904,7 @@ static void resolve_suspect_cycle_fan_foldovers(
                 if (vh == Vertex_handle()) {
                     continue;
                 }
-                if (!vh->info().active || vh->info().is_dummy) {
+                if (!vh->info().active || vh->info().is_dummy()) {
                     continue;
                 }
                 const auto& cycles = vh->info().facet_cycles;
@@ -4946,7 +4944,7 @@ static void resolve_suspect_cycle_fan_foldovers(
             if (mh == Vertex_handle()) {
                 continue;
             }
-            if (!mh->info().active || mh->info().is_dummy) {
+            if (!mh->info().active || mh->info().is_dummy()) {
                 continue;
             }
             const auto& mcycles = mh->info().facet_cycles;
@@ -4966,7 +4964,7 @@ static void resolve_suspect_cycle_fan_foldovers(
                     if (bh == Vertex_handle()) {
                         continue;
                     }
-                    if (!bh->info().active || bh->info().is_dummy) {
+                    if (!bh->info().active || bh->info().is_dummy()) {
                         continue;
                     }
 
@@ -4986,8 +4984,8 @@ static void resolve_suspect_cycle_fan_foldovers(
                 suspects.begin(),
                 suspects.end(),
                 [](const VertexCycleRef& a, const VertexCycleRef& b) {
-                    const int ai = (a.v == Vertex_handle()) ? -1 : a.v->info().index;
-                    const int bi = (b.v == Vertex_handle()) ? -1 : b.v->info().index;
+                    const int ai = (a.v == Vertex_handle()) ? -1 : a.v->info().metadata.id.legacy_value();
+                    const int bi = (b.v == Vertex_handle()) ? -1 : b.v->info().metadata.id.legacy_value();
                     if (ai != bi) return ai < bi;
                     return a.cycle < b.cycle;
                 });
@@ -4996,8 +4994,8 @@ static void resolve_suspect_cycle_fan_foldovers(
                     suspects.begin(),
                     suspects.end(),
                     [](const VertexCycleRef& a, const VertexCycleRef& b) {
-                        const int ai = (a.v == Vertex_handle()) ? -1 : a.v->info().index;
-                        const int bi = (b.v == Vertex_handle()) ? -1 : b.v->info().index;
+                        const int ai = (a.v == Vertex_handle()) ? -1 : a.v->info().metadata.id.legacy_value();
+                        const int bi = (b.v == Vertex_handle()) ? -1 : b.v->info().metadata.id.legacy_value();
                         return ai == bi && a.cycle == b.cycle;
                     }),
                 suspects.end());
@@ -5015,7 +5013,7 @@ static void resolve_suspect_cycle_fan_foldovers(
             if (ref.v == Vertex_handle()) {
                 continue;
             }
-            if (!ref.v->info().active || ref.v->info().is_dummy) {
+            if (!ref.v->info().active || ref.v->info().is_dummy()) {
                 continue;
             }
 
@@ -5268,7 +5266,7 @@ static bool recompute_cycles_for_vertex(
     const std::vector<Cell_handle>& cell_by_index,
     const std::unordered_map<EdgeKey, EdgeMatchingState, EdgeKeyHash>& edge_matching_states
 ) {
-    if (!v_handle->info().active || v_handle->info().is_dummy) {
+    if (!v_handle->info().active || v_handle->info().is_dummy()) {
         return true;
     }
 
@@ -5284,7 +5282,7 @@ static bool recompute_cycles_for_vertex(
         if (dt.is_infinite(ch)) continue;
 
         for (int i = 0; i < 4; ++i) {
-            if (!ch->info().facet_is_isosurface[i]) continue;
+            if (!ch->info().metadata.isosurface_facets[i]) continue;
 
             const int v_idx = find_vertex_index_in_cell(ch, v_handle);
             if (v_idx < 0 || v_idx == i) continue;
@@ -5293,14 +5291,14 @@ static bool recompute_cycles_for_vertex(
             bool has_dummy = false;
             for (int j = 0; j < 4; ++j) {
                 if (j == i) continue;
-                if (ch->vertex(j)->info().is_dummy) {
+                if (ch->vertex(j)->info().is_dummy()) {
                     has_dummy = true;
                     break;
                 }
             }
             if (has_dummy) continue;
 
-            isosurface_facets.push_back({ch->info().index, i});
+            isosurface_facets.push_back({ch->info().metadata.id.legacy_value(), i});
         }
     }
 
@@ -5317,7 +5315,7 @@ static bool recompute_cycles_for_vertex(
     }
 
     // Collect neighbor -> facets mapping
-    const int v_global_index = v_handle->info().index;
+    const int v_global_index = v_handle->info().metadata.id.legacy_value();
     std::unordered_map<int, std::vector<int>> neighbor_to_facets;
 
     for (int fid = 0; fid < n; ++fid) {
@@ -5337,8 +5335,8 @@ static bool recompute_cycles_for_vertex(
         }
 
         if (other0 != Vertex_handle() && other1 != Vertex_handle()) {
-            neighbor_to_facets[other0->info().index].push_back(fid);
-            neighbor_to_facets[other1->info().index].push_back(fid);
+            neighbor_to_facets[other0->info().metadata.id.legacy_value()].push_back(fid);
+            neighbor_to_facets[other1->info().metadata.id.legacy_value()].push_back(fid);
         }
     }
 
@@ -5352,7 +5350,7 @@ static bool recompute_cycles_for_vertex(
         Vertex_handle b = e.first->vertex(e.third);
         if (a != v_handle && b != v_handle) continue;
         Vertex_handle other = (a == v_handle) ? b : a;
-        neighbor_edge[other->info().index] = e;
+        neighbor_edge[other->info().metadata.id.legacy_value()] = e;
     }
 
     for (const auto& [neighbor_index, facet_ids] : neighbor_to_facets) {
@@ -5459,7 +5457,7 @@ EdgeMatchingStateMap compute_centroid_pairing_states(
         Vertex_handle a = e.first->vertex(e.second);
         Vertex_handle b = e.first->vertex(e.third);
         if (dt.is_infinite(a) || dt.is_infinite(b)) continue;
-        if (a->info().is_dummy || b->info().is_dummy) continue;
+        if (a->info().is_dummy() || b->info().is_dummy()) continue;
         if (!a->info().active || !b->info().active) continue;
         if (!edge_has_at_least_n_valid_isosurface_facets(dt, e, cell_by_index, 4)) continue;
 
@@ -5477,7 +5475,7 @@ EdgeMatchingStateMap compute_centroid_pairing_states(
                 has_infinite = true;
                 break;
             }
-            const Point& c = cc->info().circumcenter;
+            const Point& c = cc->info().circumcenter_point();
             cx += c.x();
             cy += c.y();
             cz += c.z();
@@ -5505,7 +5503,7 @@ EdgeMatchingStateMap compute_centroid_pairing_states(
         if (value < isovalue) {
             // Negative interior: the negative region crosses the polygon, so keep
             // negatives connected and separate the positive regions instead.
-            EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().index, b->info().index);
+            EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().metadata.id.legacy_value(), b->info().metadata.id.legacy_value());
             EdgeMatchingState state;
             state.method = BIPOLAR_MATCH_METHOD::SEP_POS;
             states.emplace(ekey, state);
@@ -5539,7 +5537,7 @@ static int cycle_index_at_vertex(
         }
     }
     const auto& cycles = x->info().facet_cycles;
-    const int cell_index = cell->info().index;
+    const int cell_index = cell->info().metadata.id.legacy_value();
     for (size_t c = 0; c < cycles.size(); ++c) {
         for (const auto& [ci, fi] : cycles[c]) {
             if (ci == cell_index && fi == facet_index) {
@@ -5587,7 +5585,7 @@ static bool vertex_mesh_links_connected(
                 if (x == u) continue;
                 const int cx = cycle_index_at_vertex(x, cell, cyc[i].second);
                 if (cx < 0) continue;
-                const int64_t key = static_cast<int64_t>(x->info().index) * 256 + cx;
+                const int64_t key = static_cast<int64_t>(x->info().metadata.id.legacy_value()) * 256 + cx;
                 auto it = key_to_facet.find(key);
                 if (it == key_to_facet.end()) {
                     key_to_facet.emplace(key, i);
@@ -5629,7 +5627,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
         Vertex_handle a = e.first->vertex(e.second);
         Vertex_handle b = e.first->vertex(e.third);
         if (dt.is_infinite(a) || dt.is_infinite(b)) continue;
-        if (a->info().is_dummy || b->info().is_dummy) continue;
+        if (a->info().is_dummy() || b->info().is_dummy()) continue;
         if (!a->info().active || !b->info().active) continue;
         if (!edge_has_at_least_n_valid_isosurface_facets(dt, e, cell_by_index, 4)) continue;
         ambiguous_edges.push_back(e);
@@ -5659,7 +5657,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
                 Vertex_handle a = e.first->vertex(e.second);
                 Vertex_handle b = e.first->vertex(e.third);
                 if (dt.is_infinite(a) || dt.is_infinite(b)) continue;
-                EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().index, b->info().index);
+                EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().metadata.id.legacy_value(), b->info().metadata.id.legacy_value());
                 if (initial_states->find(ekey) == initial_states->end()) continue;
                 if (edge_matching_states.erase(ekey) > 0) {
                     reverted++;
@@ -5674,14 +5672,14 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
             // indices are fresh; collect open/branching fans.
             std::vector<Vertex_handle> invalid;
             for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-                if (!vit->info().active || vit->info().is_dummy) continue;
+                if (!vit->info().active || vit->info().is_dummy()) continue;
                 if (!recompute_cycles_for_vertex(dt, vit, cell_by_index, edge_matching_states)) {
                     invalid.push_back(vit);
                 }
             }
             // Phase 2: mesh-level link check (needs phase 1 complete).
             for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-                if (!vit->info().active || vit->info().is_dummy) continue;
+                if (!vit->info().active || vit->info().is_dummy()) continue;
                 if (!vertex_mesh_links_connected(dt, vit, cell_by_index)) {
                     invalid.push_back(vit);
                 }
@@ -5700,7 +5698,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
                     std::vector<Vertex_handle> neighbors;
                     dt.finite_adjacent_vertices(vh, std::back_inserter(neighbors));
                     for (Vertex_handle nb : neighbors) {
-                        if (nb->info().is_dummy) continue;
+                        if (nb->info().is_dummy()) continue;
                         reverted_this_pass += revert_seeds_at(nb);
                     }
                 }
@@ -5736,10 +5734,10 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
             Vertex_handle a = e.first->vertex(e.second);
             Vertex_handle b = e.first->vertex(e.third);
             if (dt.is_infinite(a) || dt.is_infinite(b)) continue;
-            if (a->info().is_dummy || b->info().is_dummy) continue;
+            if (a->info().is_dummy() || b->info().is_dummy()) continue;
             if (!a->info().active || !b->info().active) continue;
 
-            EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().index, b->info().index);
+            EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().metadata.id.legacy_value(), b->info().metadata.id.legacy_value());
             auto state_it = edge_matching_states.find(ekey);
             if (state_it != edge_matching_states.end() && state_it->second.flipped) {
                 continue;
@@ -5756,7 +5754,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
             // Check for duplicate cycle pairs (same endpoints in terms of (vertex-cycle, vertex-cycle)).
             Vertex_handle v0 = a;
             Vertex_handle v1 = b;
-            if (v0->info().index > v1->info().index) {
+            if (v0->info().metadata.id.legacy_value() > v1->info().metadata.id.legacy_value()) {
                 std::swap(v0, v1);
             }
 
@@ -5830,12 +5828,12 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
 
         std::sort(dirty_vertices.begin(), dirty_vertices.end(),
                   [](Vertex_handle lhs, Vertex_handle rhs) {
-                      return lhs->info().index < rhs->info().index;
+                      return lhs->info().metadata.id.legacy_value() < rhs->info().metadata.id.legacy_value();
                   });
         dirty_vertices.erase(
             std::unique(dirty_vertices.begin(), dirty_vertices.end(),
                         [](Vertex_handle lhs, Vertex_handle rhs) {
-                            return lhs->info().index == rhs->info().index;
+                            return lhs->info().metadata.id.legacy_value() == rhs->info().metadata.id.legacy_value();
                         }),
             dirty_vertices.end());
 
@@ -5866,7 +5864,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
                 Vertex_handle a = e.first->vertex(e.second);
                 Vertex_handle b = e.first->vertex(e.third);
                 if (dt.is_infinite(a) || dt.is_infinite(b)) continue;
-                EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().index, b->info().index);
+                EdgeKey ekey = EdgeKey::FromVertexIndices(a->info().metadata.id.legacy_value(), b->info().metadata.id.legacy_value());
                 if (initial_states->find(ekey) == initial_states->end()) continue;
                 if (edge_matching_states.erase(ekey) > 0) {
                     reverted++;
@@ -5877,13 +5875,13 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
 
         std::vector<Vertex_handle> invalid;
         for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-            if (!vit->info().active || vit->info().is_dummy) continue;
+            if (!vit->info().active || vit->info().is_dummy()) continue;
             if (!recompute_cycles_for_vertex(dt, vit, cell_by_index, edge_matching_states)) {
                 invalid.push_back(vit);
             }
         }
         for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-            if (!vit->info().active || vit->info().is_dummy) continue;
+            if (!vit->info().active || vit->info().is_dummy()) continue;
             if (!vertex_mesh_links_connected(dt, vit, cell_by_index)) {
                 invalid.push_back(vit);
             }
@@ -5901,7 +5899,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
                 std::vector<Vertex_handle> neighbors;
                 dt.finite_adjacent_vertices(vh, std::back_inserter(neighbors));
                 for (Vertex_handle nb : neighbors) {
-                    if (nb->info().is_dummy) continue;
+                    if (nb->info().is_dummy()) continue;
                     reverted_this_round += revert_seeds_near(nb);
                 }
             }
@@ -5912,7 +5910,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
         }
         // Rebuild with the reduced seed set before re-running conflict repair.
         for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-            if (!vit->info().active || vit->info().is_dummy) continue;
+            if (!vit->info().active || vit->info().is_dummy()) continue;
             recompute_cycles_for_vertex(dt, vit, cell_by_index, edge_matching_states);
         }
     }
@@ -5930,7 +5928,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
             }
         }
         for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
-            if (!vit->info().active || vit->info().is_dummy) continue;
+            if (!vit->info().active || vit->info().is_dummy()) continue;
             write_facet_cycle_indices_for_vertex(vit, cell_by_index);
         }
     }

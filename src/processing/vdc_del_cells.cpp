@@ -32,16 +32,16 @@ void compute_cell_circumcenters_and_scalars(
         // Step 5a: Compute circumcenter using CGAL's built-in method
         // The Delaunay triangulation stores circumcenters if using the appropriate cell base
         Point circumcenter = cit->circumcenter();
-        cit->info().circumcenter = circumcenter;
+        cit->info().set_circumcenter(circumcenter);
 
         // Step 5b: Compute scalar value at circumcenter via trilinear interpolation
         float scalar = trilinear_interpolate(circumcenter, grid);
-        cit->info().circumcenter_scalar = scalar;
+        cit->info().metadata.circumcenter_scalar = scalar;
 
-        // Step 5c-d: Set flag_positive based on comparison with isovalue
-        cit->info().flag_positive = (scalar >= isovalue);
+        // Ties are positive, preserving the extraction classification convention.
+        cit->info().set_positive(scalar >= isovalue);
 
-        if (cit->info().flag_positive) {
+        if (cit->info().is_positive()) {
             positive_count++;
         } else {
             negative_count++;
@@ -81,7 +81,7 @@ static double clamp_unit(double x) {
 static bool cell_has_infinite_or_dummy_vertices(const Delaunay& dt, const Cell_handle& cell) {
     for (int i = 0; i < 4; ++i) {
         Vertex_handle vh = cell->vertex(i);
-        if (vh == Vertex_handle() || dt.is_infinite(vh) || vh->info().is_dummy) {
+        if (vh == Vertex_handle() || dt.is_infinite(vh) || vh->info().is_dummy()) {
             return true;
         }
     }
@@ -113,14 +113,14 @@ int flip_cell_signs_for_small_isofacet_dihedral(
         int isoface_count = 0;
         bool has_infinite_neighbor = false;
 
-        const bool cell_pos = cell->info().flag_positive;
+        const bool cell_pos = cell->info().is_positive();
         for (int fi = 0; fi < 4; ++fi) {
             Cell_handle neigh = cell->neighbor(fi);
             if (neigh == Cell_handle() || dt.is_infinite(neigh)) {
                 has_infinite_neighbor = true;
                 break;
             }
-            if (neigh->info().flag_positive != cell_pos) {
+            if (neigh->info().is_positive() != cell_pos) {
                 isofaces[isoface_count++] = fi;
             }
         }
@@ -196,7 +196,7 @@ int flip_cell_signs_for_small_isofacet_dihedral(
     }
 
     for (Cell_handle cell : to_flip) {
-        cell->info().flag_positive = !cell->info().flag_positive;
+        cell->info().set_positive(!cell->info().is_positive());
     }
 
     DEBUG_PRINT("[DEL-CELL] Small-dihedral flip pass: candidates=" << candidate_cells
@@ -221,21 +221,21 @@ void mark_isosurface_facets(Delaunay& dt) {
 
             // Skip if neighbor is infinite (boundary facet)
             if (dt.is_infinite(neighbor)) {
-                cit->info().facet_is_isosurface[i] = false;
+                cit->info().metadata.isosurface_facets[i] = false;
                 continue;
             }
 
             // Step 6a: Check if this cell is positive and neighbor is negative
-            bool cellA_positive = cit->info().flag_positive;
-            bool cellB_positive = neighbor->info().flag_positive;
+            bool cellA_positive = cit->info().is_positive();
+            bool cellB_positive = neighbor->info().is_positive();
 
             // Mark as isosurface only from positive side to avoid double processing
             // This ensures consistent orientation: outward normal points from positive to negative
             if (cellA_positive && !cellB_positive) {
-                cit->info().facet_is_isosurface[i] = true;
+                cit->info().metadata.isosurface_facets[i] = true;
                 isosurface_facet_count++;
             } else {
-                cit->info().facet_is_isosurface[i] = false;
+                cit->info().metadata.isosurface_facets[i] = false;
             }
         }
     }
@@ -260,7 +260,7 @@ void mark_active_vertices(Delaunay& dt) {
     // Check each isosurface facet and mark incident vertices as active
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
         for (int i = 0; i < 4; ++i) {
-            if (cit->info().facet_is_isosurface[i]) {
+            if (cit->info().metadata.isosurface_facets[i]) {
                 // Facet i is opposite to vertex i
                 // So the vertices of facet i are vertices j where j != i
                 for (int j = 0; j < 4; ++j) {
