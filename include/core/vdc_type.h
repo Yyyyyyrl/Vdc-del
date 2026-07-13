@@ -103,47 +103,6 @@ struct VertexInfo
     }
 };
 
-//! @brief Information associated with a facet in a Delaunay cell.
-/*!
- * Each Delaunay facet is dual to a Voronoi edge. This structure stores
- * references to the dual Voronoi edge and the corresponding Voronoi cell edges
- * for quick lookup during Voronoi facet construction.
- */
-struct DelaunayFacetInfo
-{
-    int dualCellEdgeIndex[3];    //!< Indices of Voronoi cell edges for the 3 vertices of this facet
-                                 //!< dualCellEdgeIndex[k] is the index of the cell edge dual to this facet
-                                 //!< and in the Voronoi cell around the k'th vertex of the facet
-
-    //! @brief Constructor to initialize DelaunayFacetInfo with default values
-    DelaunayFacetInfo()
-    {
-        dualCellEdgeIndex[0] = -1;
-        dualCellEdgeIndex[1] = -1;
-        dualCellEdgeIndex[2] = -1;
-    }
-
-    //! @brief Check if a dual cell edge index is undefined
-    /*!
-     * @param k Index into dualCellEdgeIndex array (0, 1, or 2)
-     * @return true if the index is undefined (-1), false otherwise
-     */
-    bool IsDualCellEdgeIndexUndefined(const int k) const
-    {
-        return (dualCellEdgeIndex[k] == -1);
-    }
-
-    //! @brief Print Delaunay facet info for debugging
-    template <typename OSTREAM_TYPE>
-    void Print(OSTREAM_TYPE & out) const {
-        out << "DelaunayFacetInfo:\n";
-        out << "  Dual cell edge indices: ["
-            << dualCellEdgeIndex[0] << ", "
-            << dualCellEdgeIndex[1] << ", "
-            << dualCellEdgeIndex[2] << "]\n";
-    }
-};
-
 //! @brief Information associated with a cell in the Delaunay triangulation.
 /*!
  * Stores metadata for cells (tetrahedra) in the Delaunay triangulation.
@@ -154,7 +113,6 @@ struct DelaunayFacetInfo
 struct CellInfo
 {
     vdc::delaunay::CellMetadata metadata;
-    DelaunayFacetInfo facet_info[4]; //!< Information for each of the 4 facets of this cell
 
     //! @brief Constructor to initialize CellInfo with default values
     CellInfo() = default;

@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "fixtures": ["saddle_float.nrrd", "sphere_float_gzip.nrrd"],
+  "cases": {
+    "initial": {
+      "sha256": "fb10381dfa8350c39f7630cda7fb71d502bc564aff57988e38dfdb82f3bc9aef",
+      "owners": 84,
+      "cycles": 86,
+      "assignments": 504,
+      "multi_cycle_owners": [42, 43]
+    },
+    "default_final": {
+      "sha256": "33f77d1623b1b0da5a1be022b3499eb56d65d6065bad7cd8ec4ac0332fbca6c9",
+      "owners": 84,
+      "cycles": 86,
+      "assignments": 504,
+      "multi_cycle_owners": [42, 43]
+    },
+    "pair_decider_final": {
+      "sha256": "698ff3e57e66a45bfc39492d2e4bff6a099fcffffdc1dba5ce8b9e65452ea726",
+      "owners": 84,
+      "cycles": 86,
+      "assignments": 504,
+      "multi_cycle_owners": [41, 43]
+    },
+    "single_isov_initial": {
+      "sha256": "267e25c6fed29767b7c1380f59912d03305a0ac32578a1cdd76152758d1d8fe6",
+      "owners": 44,
+      "cycles": 120,
+      "assignments": 144,
+      "multi_cycle_owners": [0, 2, 6, 8, 9, 11, 12, 13, 14, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 28, 33, 34, 39, 40, 45, 47, 48, 49, 50, 51, 52, 54, 55, 57, 58, 59, 60, 61, 62, 64, 65, 67, 71, 73]
+    },
+    "single_isov_final": {
+      "sha256": "3439975f515b0956eb4ad07dbb4ab163a37f98185a264a879f9d214d4ff69460",
+      "owners": 44,
+      "cycles": 120,
+      "assignments": 144,
+      "multi_cycle_owners": [0, 2, 6, 8, 9, 11, 12, 13, 14, 15, 16, 18, 19, 21, 22, 23, 24, 25, 26, 28, 33, 34, 39, 40, 45, 47, 48, 49, 50, 51, 52, 54, 55, 57, 58, 59, 60, 61, 62, 64, 65, 67, 71, 73]
+    },
+    "refined_initial": {
+      "sha256": "4e838b8fcdf2c9b71bf16ccaf9d9f127d56ceab30fcf0f1837a3a7cde77bd395",
+      "owners": 74,
+      "cycles": 74,
+      "assignments": 432,
+      "multi_cycle_owners": []
+    },
+    "refined_final": {
+      "sha256": "2cbbd4176f4e5357f03aa26e245d8dfda1509327735c09c04954ececfab19ab8",
+      "owners": 74,
+      "cycles": 74,
+      "assignments": 432,
+      "multi_cycle_owners": []
+    }
+  }
+}

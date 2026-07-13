@@ -28,6 +28,8 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <system_error>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -38,6 +40,148 @@ void print_header() {
     std::cout << " vdc-del: Delaunay-based Dual Contouring\n";
     std::cout << "========================================\n\n";
 }
+
+namespace {
+
+struct CycleAssignmentSnapshot {
+    int cell = -1;
+    int facet = -1;
+    int slot = -1;
+    int vertex = -1;
+    int cycle = -1;
+};
+
+void dump_cycle_topology_snapshot_if_requested(
+    const Delaunay& triangulation,
+    const vdc::cycles::CycleTopology& topology,
+    const std::string& stage)
+{
+    const char* directory_value = std::getenv("VDC_CYCLE_SNAPSHOT_DIR");
+    if (directory_value == nullptr || *directory_value == '\0') {
+        return;
+    }
+
+    const std::filesystem::path directory(directory_value);
+    std::error_code directory_error;
+    std::filesystem::create_directories(directory, directory_error);
+    if (directory_error) {
+        return;
+    }
+    std::ofstream output(directory / (stage + ".json"));
+    if (!output) {
+        return;
+    }
+
+    std::vector<Vertex_handle> vertices;
+    for (auto vertex = triangulation.finite_vertices_begin();
+         vertex != triangulation.finite_vertices_end(); ++vertex) {
+        if (vertex->info().active && !vertex->info().is_dummy()) {
+            vertices.push_back(vertex);
+        }
+    }
+    std::sort(vertices.begin(), vertices.end(), [](Vertex_handle first, Vertex_handle second) {
+        return first->info().metadata.id.value < second->info().metadata.id.value;
+    });
+
+    std::vector<CycleAssignmentSnapshot> assignments;
+    for (auto cell = triangulation.finite_cells_begin();
+         cell != triangulation.finite_cells_end(); ++cell) {
+        for (int facet = 0; facet < 4; ++facet) {
+            if (!cell->info().metadata.isosurface_facets[facet]) {
+                continue;
+            }
+            for (int slot = 0; slot < 3; ++slot) {
+                const int local_vertex = (facet + 1 + slot) % 4;
+                const vdc::cycles::FacetVertexKey key{
+                    vdc::cycles::FacetKey{
+                        cell->info().metadata.id,
+                        static_cast<std::uint8_t>(facet)},
+                    static_cast<std::uint8_t>(slot)};
+                const vdc::cycles::CycleAssignment* assignment = topology.assignment(key);
+                assignments.push_back(CycleAssignmentSnapshot{
+                    cell->info().metadata.id.legacy_value(),
+                    facet,
+                    slot,
+                    cell->vertex(local_vertex)->info().metadata.id.legacy_value(),
+                    assignment == nullptr ? -1 : assignment->cycle.legacy_value()});
+            }
+        }
+    }
+    std::sort(assignments.begin(), assignments.end(),
+              [](const auto& first, const auto& second) {
+                  return std::tie(first.cell, first.facet, first.slot) <
+                         std::tie(second.cell, second.facet, second.slot);
+              });
+
+    output << "{\n  \"stage\": \"" << stage << "\",\n  \"vertices\": [\n";
+    for (std::size_t vertex_index = 0; vertex_index < vertices.size(); ++vertex_index) {
+        const Vertex_handle vertex = vertices[vertex_index];
+        output << "    {\"vertex\": " << vertex->info().metadata.id.legacy_value()
+               << ", \"cycles\": [";
+        const auto* cycles = topology.cycles(vertex->info().metadata.id);
+        const std::size_t cycle_count = cycles == nullptr ? 0U : cycles->size();
+        for (std::size_t cycle_index = 0; cycle_index < cycle_count; ++cycle_index) {
+            if (cycle_index != 0) output << ", ";
+            output << "[";
+            for (std::size_t facet_index = 0;
+                 facet_index < (*cycles)[cycle_index].facets.size(); ++facet_index) {
+                if (facet_index != 0) output << ", ";
+                const auto facet = (*cycles)[cycle_index].facets[facet_index];
+                output << "[" << facet.cell.legacy_value() << ", "
+                       << static_cast<int>(facet.facet_index) << "]";
+            }
+            output << "]";
+        }
+        output << "]}" << (vertex_index + 1 == vertices.size() ? "\n" : ",\n");
+    }
+    output << "  ],\n  \"assignments\": [\n";
+    for (std::size_t index = 0; index < assignments.size(); ++index) {
+        const auto& assignment = assignments[index];
+        output << "    {\"cell\": " << assignment.cell
+               << ", \"facet\": " << assignment.facet
+               << ", \"slot\": " << assignment.slot
+               << ", \"vertex\": " << assignment.vertex
+               << ", \"cycle\": " << assignment.cycle << "}"
+               << (index + 1 == assignments.size() ? "\n" : ",\n");
+    }
+    output << "  ]\n}\n";
+}
+
+bool zero_cycle_repair_budget_requested()
+{
+    const char* snapshot_directory = std::getenv("VDC_CYCLE_SNAPSHOT_DIR");
+    const char* test_value = std::getenv("VDC_TEST_CYCLE_REPAIR_ZERO_BUDGET");
+    return snapshot_directory != nullptr && *snapshot_directory != '\0' &&
+           test_value != nullptr && std::string(test_value) == "1";
+}
+
+void dump_cycle_repair_result_for_test(const ModifyCyclesResult& result)
+{
+    if (!zero_cycle_repair_budget_requested()) {
+        return;
+    }
+    const std::filesystem::path directory(std::getenv("VDC_CYCLE_SNAPSHOT_DIR"));
+    std::ofstream output(directory / "repair.json");
+    if (!output) {
+        return;
+    }
+    output << "{\n"
+           << "  \"converged\": " << (result.converged ? "true" : "false") << ",\n"
+           << "  \"flips\": " << result.total_flips << ",\n"
+           << "  \"problematic_edges\": " << result.problematic_edges << ",\n"
+           << "  \"iterations\": " << result.iterations << ",\n"
+           << "  \"rounds\": " << result.rounds << ",\n"
+           << "  \"unresolved_vertices\": [";
+    for (std::size_t index = 0; index < result.unresolved_vertices.size(); ++index) {
+        if (index != 0U) {
+            output << ", ";
+        }
+        output << result.unresolved_vertices[index].value;
+    }
+    output << "]\n}\n";
+}
+
+} // namespace
 
 int main(int argc, char* argv[]) {
     // ========================================================================
@@ -370,18 +514,63 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    compute_facet_cycles(dt);
+    auto cycle_detection = compute_facet_cycles(dt);
+    if (!cycle_detection) {
+        std::cerr << "Error: " << cycle_detection.error().message << "\n";
+        for (const std::string& context : cycle_detection.error().context) {
+            std::cerr << "  " << context << "\n";
+        }
+        return 1;
+    }
+    vdc::cycles::CycleTopology cycle_topology =
+        std::move(cycle_detection).value();
+    auto topology_parity = verify_legacy_cycle_topology_parity(dt, cycle_topology);
+    if (!topology_parity) {
+        std::cerr << "Error: " << topology_parity.error().message << "\n";
+        for (const std::string& context : topology_parity.error().context) {
+            std::cerr << "  " << context << "\n";
+        }
+        return 1;
+    }
+    dump_cycle_topology_snapshot_if_requested(dt, cycle_topology, "initial");
 
     // Optional mod_cyc pass to fix non-manifolds from problematic matchings
     if (param.mod_cyc) {
-        const ModifyCyclesResult modcyc_result =
-            modify_cycles_pass(dt, param.pair_decider ? &decider_states : nullptr);
+        CycleRepairOptions repair_options;
+        if (zero_cycle_repair_budget_requested()) {
+            repair_options.maximum_seed_passes = 0;
+            repair_options.maximum_rounds = 0;
+            repair_options.maximum_vertex_recomputations = 0;
+        }
+        auto modification = modify_cycles_pass(
+            dt,
+            cycle_topology,
+            param.pair_decider ? &decider_states : nullptr,
+            repair_options);
+        if (!modification) {
+            std::cerr << "Error: " << modification.error().message << "\n";
+            for (const std::string& context : modification.error().context) {
+                std::cerr << "  " << context << "\n";
+            }
+            return 1;
+        }
+        const ModifyCyclesResult& modcyc_result = modification.value();
+        dump_cycle_repair_result_for_test(modcyc_result);
         if (param.pair_decider && !param.terse) {
             std::cout << "Pairing decider seeds: " << modcyc_result.seeds_kept
                       << " kept, " << modcyc_result.seeds_reverted
                       << " reverted (open fans)\n";
         }
     }
+    topology_parity = verify_legacy_cycle_topology_parity(dt, cycle_topology);
+    if (!topology_parity) {
+        std::cerr << "Error: " << topology_parity.error().message << "\n";
+        for (const std::string& context : topology_parity.error().context) {
+            std::cerr << "  " << context << "\n";
+        }
+        return 1;
+    }
+    dump_cycle_topology_snapshot_if_requested(dt, cycle_topology, "final");
 
     TimingStats::getInstance().stopTimer("CycleDetection", "Total");
 
@@ -437,7 +626,7 @@ int main(int argc, char* argv[]) {
     }
 
     DelaunayIsosurface iso_surface;
-    generate_isosurface_triangles(dt, iso_surface);
+    generate_isosurface_triangles(dt, cycle_topology, iso_surface);
 
     // Set vertex scale from physical spacing for correct output with non-uniform grids
     iso_surface.vertex_scale = {

@@ -1257,7 +1257,6 @@ std::vector<TrianglePoints> collect_cycle_triangles_points(
         }
 
         Vertex_handle other_verts[2] = {Vertex_handle(), Vertex_handle()};
-        int other_slots[2] = {-1, -1};
         int other_count = 0;
         for (int t = 0; t < 3; ++t) {
             const int cell_vertex_idx = (facet_idx + 1 + t) % 4;
@@ -1267,7 +1266,6 @@ std::vector<TrianglePoints> collect_cycle_triangles_points(
             }
             if (other_count < 2) {
                 other_verts[other_count] = vh;
-                other_slots[other_count] = t;
             }
             ++other_count;
         }
@@ -1279,23 +1277,8 @@ std::vector<TrianglePoints> collect_cycle_triangles_points(
         Vertex_handle v1 = other_verts[0];
         Vertex_handle v2 = other_verts[1];
 
-        int c1 = -1;
-        if (facet_idx >= 0 && facet_idx < 4 &&
-            other_slots[0] >= 0 && other_slots[0] < 3) {
-            c1 = ch->info().facet_info[facet_idx].dualCellEdgeIndex[other_slots[0]];
-        }
-        if (c1 < 0) {
-            c1 = find_cycle_containing_facet(v1, cell_idx, facet_idx);
-        }
-
-        int c2 = -1;
-        if (facet_idx >= 0 && facet_idx < 4 &&
-            other_slots[1] >= 0 && other_slots[1] < 3) {
-            c2 = ch->info().facet_info[facet_idx].dualCellEdgeIndex[other_slots[1]];
-        }
-        if (c2 < 0) {
-            c2 = find_cycle_containing_facet(v2, cell_idx, facet_idx);
-        }
+        const int c1 = find_cycle_containing_facet(v1, cell_idx, facet_idx);
+        const int c2 = find_cycle_containing_facet(v2, cell_idx, facet_idx);
 
         if (c1 < 0 || c2 < 0) {
             continue;
@@ -1542,7 +1525,6 @@ std::vector<KeyedTriangle> collect_cycle_triangles_keyed(
         }
 
         Vertex_handle other_verts[2] = {Vertex_handle(), Vertex_handle()};
-        int other_slots[2] = {-1, -1};
         int other_count = 0;
         for (int t = 0; t < 3; ++t) {
             const int cell_vertex_idx = (facet_idx + 1 + t) % 4;
@@ -1552,7 +1534,6 @@ std::vector<KeyedTriangle> collect_cycle_triangles_keyed(
             }
             if (other_count < 2) {
                 other_verts[other_count] = vh;
-                other_slots[other_count] = t;
             }
             ++other_count;
         }
@@ -1564,23 +1545,8 @@ std::vector<KeyedTriangle> collect_cycle_triangles_keyed(
         Vertex_handle v1 = other_verts[0];
         Vertex_handle v2 = other_verts[1];
 
-        int c1 = -1;
-        if (facet_idx >= 0 && facet_idx < 4 &&
-            other_slots[0] >= 0 && other_slots[0] < 3) {
-            c1 = ch->info().facet_info[facet_idx].dualCellEdgeIndex[other_slots[0]];
-        }
-        if (c1 < 0) {
-            c1 = find_cycle_containing_facet(v1, cell_idx, facet_idx);
-        }
-
-        int c2 = -1;
-        if (facet_idx >= 0 && facet_idx < 4 &&
-            other_slots[1] >= 0 && other_slots[1] < 3) {
-            c2 = ch->info().facet_info[facet_idx].dualCellEdgeIndex[other_slots[1]];
-        }
-        if (c2 < 0) {
-            c2 = find_cycle_containing_facet(v2, cell_idx, facet_idx);
-        }
+        const int c1 = find_cycle_containing_facet(v1, cell_idx, facet_idx);
+        const int c2 = find_cycle_containing_facet(v2, cell_idx, facet_idx);
 
         if (c1 < 0 || c2 < 0) {
             continue;

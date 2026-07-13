@@ -13,6 +13,7 @@
 
 void generate_isosurface_triangles(
     const Delaunay& dt,
+    const vdc::cycles::CycleTopology& topology,
     DelaunayIsosurface& iso_surface
 ) {
     DEBUG_PRINT("[DEL-TRI] Generating isosurface triangles...");
@@ -74,18 +75,19 @@ void generate_isosurface_triangles(
                 Vertex_handle v = facet_verts[j];
                 int v_idx = v->info().metadata.id.legacy_value();
 
-                // Find which cycle this facet belongs to for this vertex
-                int cycle_idx = -1;
-                if (i >= 0 && i < 4 && facet_cell_vidx[j] >= 0 && facet_cell_vidx[j] < 4) {
-                    const int anchor = (i + 1) % 4;
-                    const int slot = (facet_cell_vidx[j] - anchor + 4) % 4;
-                    if (slot >= 0 && slot < 3) {
-                        cycle_idx = cit->info().facet_info[i].dualCellEdgeIndex[slot];
-                    }
-                }
-                if (cycle_idx < 0) {
-                    cycle_idx = find_cycle_containing_facet(v, cell_idx, i);
-                }
+                const int anchor = (i + 1) % 4;
+                const int slot = (facet_cell_vidx[j] - anchor + 4) % 4;
+                const vdc::cycles::FacetVertexKey assignment_key{
+                    vdc::cycles::FacetKey{
+                        cit->info().metadata.id,
+                        static_cast<std::uint8_t>(i)},
+                    static_cast<std::uint8_t>(slot)};
+                const vdc::cycles::CycleAssignment* assignment =
+                    slot >= 0 && slot < 3 ? topology.assignment(assignment_key) : nullptr;
+                const bool assignment_matches =
+                    assignment != nullptr && assignment->owner == v->info().metadata.id;
+                const int cycle_idx =
+                    assignment_matches ? assignment->cycle.legacy_value() : -1;
 
                 if (cycle_idx < 0) {
                     // This shouldn't happen if facet marking and cycle detection are correct

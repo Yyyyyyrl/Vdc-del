@@ -10,6 +10,7 @@
 #define VDC_DEL_CYCLES_H
 
 #include "core/vdc_type.h"
+#include "cycles/cycle_topology.h"
 #include "processing/vdc_grid.h"
 #include <vector>
 #include <cstdint>
@@ -193,6 +194,11 @@ EdgeMatchingStateMap compute_centroid_pairing_states(
     float isovalue,
     PairingDeciderStats* stats = nullptr);
 
+/** Compare the explicit topology with the transitional legacy cycle/cache view. */
+vdc::Result<void> verify_legacy_cycle_topology_parity(
+    const Delaunay& dt,
+    const vdc::cycles::CycleTopology& topology);
+
 // ============================================================================
 // Statistics Tracking
 // ============================================================================
@@ -243,7 +249,9 @@ struct CycleIsovertexOptions {
  *
  * @param dt The Delaunay triangulation (must have active vertices marked).
  */
-void compute_facet_cycles(Delaunay& dt);
+vdc::Result<vdc::cycles::CycleTopology> compute_facet_cycles(
+    Delaunay& dt,
+    const EdgeMatchingStateMap& matching = {});
 
 /**
  * @brief Compute isosurface vertex positions for each cycle around each active vertex.

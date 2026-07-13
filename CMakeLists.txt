@@ -37,7 +37,10 @@ target_include_directories(vdc_geometry PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
 target_link_libraries(vdc_geometry PUBLIC vdc_core CGAL::CGAL)
 vdc_configure_target(vdc_geometry)
 
-add_library(vdc_pipeline STATIC src/delaunay/delaunay_state.cpp)
+add_library(vdc_pipeline STATIC
+  src/delaunay/delaunay_state.cpp
+  src/cycles/cycle_topology.cpp
+)
 target_include_directories(vdc_pipeline PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(vdc_pipeline PUBLIC vdc_core vdc_geometry)
 vdc_configure_target(vdc_pipeline)

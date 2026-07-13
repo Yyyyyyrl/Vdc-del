@@ -34,6 +34,12 @@ vdc_configure_target(vdc-test-delaunay-state)
 add_test(NAME unit.delaunay_state COMMAND vdc-test-delaunay-state)
 set_tests_properties(unit.delaunay_state PROPERTIES LABELS unit)
 
+add_executable(vdc-test-cycle-topology unit/test_cycle_topology.cpp)
+target_link_libraries(vdc-test-cycle-topology PRIVATE vdc_pipeline Catch2::Catch2WithMain)
+vdc_configure_target(vdc-test-cycle-topology)
+add_test(NAME unit.cycle_topology COMMAND vdc-test-cycle-topology)
+set_tests_properties(unit.cycle_topology PROPERTIES LABELS unit)
+
 if(TARGET vdc_legacy_pipeline)
   add_executable(vdc-test-delaunay-builder unit/test_delaunay_builder.cpp)
   target_link_libraries(vdc-test-delaunay-builder PRIVATE vdc_legacy_pipeline Catch2::Catch2WithMain)
@@ -60,6 +66,22 @@ add_test(
 set_tests_properties(unit.meshdist_calibration PROPERTIES LABELS unit)
 
 if(TARGET vdc-del)
+  add_test(
+    NAME integration.cycle_topology_parity
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/support/check_cycle_topology_snapshot.py
+      --binary $<TARGET_FILE:vdc-del>
+      --fixture-dir ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
+      --golden ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/cycle_topology/legacy_hashes.json
+  )
+  set_tests_properties(
+    integration.cycle_topology_parity
+    PROPERTIES
+      LABELS "integration;characterization"
+      TIMEOUT 300
+  )
+
   add_test(
     NAME characterization.generated
     COMMAND

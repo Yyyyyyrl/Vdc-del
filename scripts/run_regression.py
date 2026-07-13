@@ -211,6 +211,11 @@ def characterize(binary: pathlib.Path, fixture_dir: pathlib.Path, matrix_path: p
                  output_dir: pathlib.Path) -> dict[str, Any]:
     matrix = json.loads(matrix_path.read_text(encoding="utf-8"))
     output_dir.mkdir(parents=True, exist_ok=True)
+    for case in matrix["cases"]:
+        for repetition in (1, 2):
+            run_directory = output_dir / f"{case['name']}-{repetition}"
+            if run_directory.exists():
+                shutil.rmtree(run_directory)
     records = []
     nondeterministic = []
     for case in matrix["cases"]:

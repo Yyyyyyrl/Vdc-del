@@ -135,11 +135,20 @@ void mark_active_vertices(Delaunay& dt);
  * @brief Result structure for modify_cycles_pass function.
  */
 struct ModifyCyclesResult {
+    bool converged = true;       ///< final state has no unresolved repair conflicts
     int total_flips = 0;       ///< Total number of edge matching flips
     int problematic_edges = 0; ///< Number of problematic edges found
-    int iterations = 0;        ///< Number of fix iterations performed
+    int iterations = 0;        ///< Iterations performed in the latest repair round
+    std::size_t rounds = 0;    ///< Outer conflict/seed-validation rounds performed
     int seeds_kept = 0;        ///< Decider seeds kept after verify-and-revert
     int seeds_reverted = 0;    ///< Decider seeds reverted (open/branching fans)
+    std::vector<vdc::delaunay::VertexId> unresolved_vertices;
+};
+
+struct CycleRepairOptions {
+    std::size_t maximum_seed_passes = 50;
+    std::size_t maximum_rounds = 10;
+    std::size_t maximum_vertex_recomputations = 10;
 };
 
 /**
@@ -151,11 +160,17 @@ struct ModifyCyclesResult {
  * - Recomputes cycles for affected vertices
  *
  * @param dt The Delaunay triangulation (must have cycles computed first).
- * @param initial_states Optional per-edge initial matching methods; must match
- *        what compute_facet_cycles was given so flips build on the same baseline.
+ * @param topology Explicit topology to update in place.
+ * @param initial_states Optional per-edge pairing seeds. Unlisted edges use SEP_NEG.
+ *        When non-empty, all active vertices are rebuilt from this state before repair.
+ * @param options Named repair budgets.
  * @return ModifyCyclesResult containing statistics about the modifications.
  */
-ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* initial_states = nullptr);
+vdc::Result<ModifyCyclesResult> modify_cycles_pass(
+    Delaunay& dt,
+    vdc::cycles::CycleTopology& topology,
+    const EdgeMatchingStateMap* initial_states = nullptr,
+    const CycleRepairOptions& options = {});
 
 // ============================================================================
 // Triangle Generation
@@ -172,6 +187,7 @@ ModifyCyclesResult modify_cycles_pass(Delaunay& dt, const EdgeMatchingStateMap* 
  */
 void generate_isosurface_triangles(
     const Delaunay& dt,
+    const vdc::cycles::CycleTopology& topology,
     DelaunayIsosurface& iso_surface
 );
 
