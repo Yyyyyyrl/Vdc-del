@@ -8,6 +8,7 @@
 #include "processing/vdc_del_isosurface.h"
 #include "processing/vdc_del_cycles.h"
 #include "core/vdc_debug.h"
+#include "geometry/triangle_intersection.h"
 #include <algorithm>
 #include <unordered_set>
 #include <unordered_map>
@@ -696,25 +697,9 @@ Point clip_isovertex_to_circumscribed_sphere(
 // Step 9.b-c: Self-Intersection Detection and Resolution
 // ============================================================================
 
-//! @brief CGAL Triangle_3 type for intersection tests
-typedef K::Triangle_3 Triangle_3;
-
-enum class TriIntersectionKind {
-    NONE = 0,
-    DISJOINT_TRIANGLE_TRIANGLE,
-    SHARED_VERTEX_T1_OPPOSITE_SEGMENT,
-    SHARED_VERTEX_T2_OPPOSITE_SEGMENT,
-    SHARED_VERTEX_INTERIOR_SEGMENT_T1_0,
-    SHARED_VERTEX_INTERIOR_SEGMENT_T1_1,
-    SHARED_VERTEX_INTERIOR_SEGMENT_T2_0,
-    SHARED_VERTEX_INTERIOR_SEGMENT_T2_1,
-};
-
-struct TriIntersectionTrace {
-    int shared_count = 0;
-    Point shared_point = Point(0, 0, 0);
-    TriIntersectionKind kind = TriIntersectionKind::NONE;
-};
+using Triangle_3 = K::Triangle_3;
+using TriIntersectionTrace = vdc::geometry::TriangleIntersectionTrace;
+using vdc::geometry::triangles_have_nontrivial_intersection;
 
 //! @brief Collect all triangles that would be generated for a specific cycle
 /*!
@@ -828,9 +813,6 @@ static std::vector<Triangle_3> collect_cycle_triangles(
 // ============================================================================
 // This variant allows specifying overridden isovertex positions for specific
 // neighbor vertices, enabling joint resolution of coupled multi-cycle sites.
-
-// Forward declaration
-static bool triangles_have_nontrivial_intersection(const Triangle_3& t1, const Triangle_3& t2);
 
 using PositionOverrideMap = std::unordered_map<int, std::vector<Point>>;
 
@@ -1004,18 +986,6 @@ static int count_self_intersection_pairs_with_overrides(
     return count;
 }
 
-//! @brief Check if two triangles intersect (excluding shared edges/vertices)
-/*!
- * Uses CGAL's do_intersect for Triangle_3 objects.
- * Returns true if the triangles have a non-trivial intersection
- * (i.e., more than just touching at shared vertices).
- */
-static bool triangles_have_nontrivial_intersection(
-    const Triangle_3& t1,
-    const Triangle_3& t2,
-    TriIntersectionTrace* trace_out
-);
-
 static int count_self_intersection_pairs(
     Vertex_handle v,
     const std::vector<Point>& cycle_isovertices,
@@ -1023,194 +993,6 @@ static int count_self_intersection_pairs(
     const std::vector<Cell_handle>& cell_by_index,
     int max_count = std::numeric_limits<int>::max()
 );
-
-static bool triangles_have_nontrivial_intersection(
-    const Triangle_3& t1,
-    const Triangle_3& t2
-) {
-    return triangles_have_nontrivial_intersection(t1, t2, nullptr);
-}
-
-static bool triangles_have_nontrivial_intersection(
-    const Triangle_3& t1,
-    const Triangle_3& t2,
-    TriIntersectionTrace* trace_out
-) {
-    TriIntersectionTrace trace;
-
-    // Find shared vertices (by exact position, which is stable for shared mesh vertices).
-    const std::array<Point, 3> t1v = {t1.vertex(0), t1.vertex(1), t1.vertex(2)};
-    const std::array<Point, 3> t2v = {t2.vertex(0), t2.vertex(1), t2.vertex(2)};
-    int shared_count = 0;
-    Point shared_point = t1v[0];
-    for (const Point& a : t1v) {
-        for (const Point& b : t2v) {
-            if (a == b) {
-                if (shared_count == 0) {
-                    shared_point = a;
-                }
-                ++shared_count;
-                break;
-            }
-        }
-        if (shared_count >= 2) {
-            break;
-        }
-    }
-    trace.shared_count = shared_count;
-    trace.shared_point = shared_point;
-
-    // If the triangles are disjoint in vertex set, any intersection is non-trivial.
-    if (shared_count == 0) {
-        if (CGAL::do_intersect(t1, t2)) {
-            trace.kind = TriIntersectionKind::DISJOINT_TRIANGLE_TRIANGLE;
-            if (trace_out) {
-                *trace_out = trace;
-            }
-            return true;
-        }
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return false;
-    }
-
-    // Shared edge/triangle: adjacent triangles are expected to intersect along their shared simplex.
-    // Overlap beyond that would indicate degeneracy, which we ignore here for performance.
-    if (shared_count >= 2) {
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return false;
-    }
-
-    // -------------------------------------------------------------------------
-    // Shared single vertex: orientation-based intersection test.
-    // -------------------------------------------------------------------------
-    // Given triangles (a,b,e) and (c,d,e) sharing vertex e, we determine if they
-    // intersect at any point other than e using CGAL orientation predicates.
-    //
-    // The key insight: if c and d are on the same side of plane(e,a,b), the segment
-    // cd cannot cross triangle (e,a,b) (and vice versa for a,b vs plane(e,c,d)).
-    //
-    // Algorithm:
-    //   orient_c = Orientation(e, a, b, c)
-    //   orient_d = Orientation(e, a, b, d)
-    //   orient_a = Orientation(e, c, d, a)
-    //   orient_b = Orientation(e, c, d, b)
-    //
-    // The triangles intersect non-trivially iff:
-    //   isNotPPorNN(orient_c, orient_d) AND
-    //   isNotPPorNN(orient_a, orient_b) AND
-    //   isNotPPorNN(orient_a, orient_c) AND
-    //   isNotPPorNN(orient_b, orient_d)
-    //
-    // where isNotPPorNN returns true if the two orientations are not both positive
-    // and not both negative (i.e., different signs, or at least one is coplanar).
-    // -------------------------------------------------------------------------
-    const Point& e = shared_point;
-
-    std::array<Point, 2> t1_other;
-    std::array<Point, 2> t2_other;
-    int t1_count = 0;
-    int t2_count = 0;
-    for (const Point& p : t1v) {
-        if (p != e && t1_count < 2) {
-            t1_other[t1_count++] = p;
-        }
-    }
-    for (const Point& p : t2v) {
-        if (p != e && t2_count < 2) {
-            t2_other[t2_count++] = p;
-        }
-    }
-
-    if (t1_count != 2 || t2_count != 2) {
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return false;
-    }
-
-    // Name the non-shared vertices: t1 = (a, b, e), t2 = (c, d, e)
-    const Point& a = t1_other[0];
-    const Point& b = t1_other[1];
-    const Point& c = t2_other[0];
-    const Point& d = t2_other[1];
-
-    // Helper: returns true if (o1, o2) is NOT (positive, positive) and NOT (negative, negative).
-    // This means: different signs, or at least one is COPLANAR.
-    auto isNotPPorNN = [](CGAL::Orientation o1, CGAL::Orientation o2) -> bool {
-        if (o1 != o2) {
-            return true;  // Different orientations
-        }
-        // Both are the same; check if both are COPLANAR (degenerate case can intersect)
-        if (o1 == CGAL::COPLANAR) {
-            return true;
-        }
-        // Both are POSITIVE or both are NEGATIVE → no intersection across the plane
-        return false;
-    };
-
-    const CGAL::Orientation orient_c = CGAL::orientation(e, a, b, c);
-    const CGAL::Orientation orient_d = CGAL::orientation(e, a, b, d);
-    const CGAL::Orientation orient_a = CGAL::orientation(e, c, d, a);
-    const CGAL::Orientation orient_b = CGAL::orientation(e, c, d, b);
-
-    // Special case: all four points are coplanar with e.
-    // The orientation-based test is too conservative here (returns "may intersect").
-    // Fall back to explicit segment-triangle intersection tests.
-    const bool all_coplanar =
-        (orient_c == CGAL::COPLANAR) &&
-        (orient_d == CGAL::COPLANAR) &&
-        (orient_a == CGAL::COPLANAR) &&
-        (orient_b == CGAL::COPLANAR);
-
-    if (all_coplanar) {
-        // All points are in the same plane. Check for actual overlap:
-        // Does the opposite edge of one triangle intersect the other triangle?
-        const Segment3 t1_opposite(a, b);
-        const Segment3 t2_opposite(c, d);
-        const Triangle_3 tri1(a, b, e);
-        const Triangle_3 tri2(c, d, e);
-
-        if (CGAL::do_intersect(t1_opposite, tri2) || CGAL::do_intersect(t2_opposite, tri1)) {
-            trace.kind = TriIntersectionKind::SHARED_VERTEX_T1_OPPOSITE_SEGMENT;
-            if (trace_out) {
-                *trace_out = trace;
-            }
-            return true;
-        }
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return false;
-    }
-
-    // The triangles intersect at a point other than e iff all four conditions hold:
-    //   - c and d are not strictly on the same side of plane(e,a,b)
-    //   - a and b are not strictly on the same side of plane(e,c,d)
-    //   - a and c are not strictly on the same side (cross-check)
-    //   - b and d are not strictly on the same side (redundant safety)
-    const bool intersects =
-        isNotPPorNN(orient_c, orient_d) &&
-        isNotPPorNN(orient_a, orient_b) &&
-        isNotPPorNN(orient_a, orient_c) &&
-        isNotPPorNN(orient_b, orient_d);
-
-    if (intersects) {
-        trace.kind = TriIntersectionKind::SHARED_VERTEX_T1_OPPOSITE_SEGMENT;  // Generic shared-vertex intersection
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return true;
-    }
-
-    if (trace_out) {
-        *trace_out = trace;
-    }
-    return false;
-}
 
 static int count_self_intersection_pairs(
     Vertex_handle v,

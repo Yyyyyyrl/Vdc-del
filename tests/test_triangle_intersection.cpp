@@ -31,6 +31,8 @@
 #include <iomanip>
 #include <sstream>
 
+#include "geometry/triangle_intersection.h"
+
 using Kernel = CGAL::Exact_predicates_inexact_constructions_kernel;
 using Point = Kernel::Point_3;
 using Triangle_3 = Kernel::Triangle_3;
@@ -122,51 +124,28 @@ static bool new_method_orientation_based(
     const Point& a, const Point& b,  // other vertices of triangle 1
     const Point& c, const Point& d   // other vertices of triangle 2
 ) {
-    // Skip degenerate triangles
+    // Preserve the original suite's degeneracy precondition, then exercise
+    // the full production predicate throughout the suite's stated domain.
     if (is_degenerate_triangle(a, b, e) || is_degenerate_triangle(c, d, e)) {
         return false;
     }
-
-    // Helper: returns true if (o1, o2) is NOT (positive, positive) and NOT (negative, negative).
-    auto isNotPPorNN = [](CGAL::Orientation o1, CGAL::Orientation o2) -> bool {
-        if (o1 != o2) {
-            return true;  // Different orientations
+    const Triangle_3 first(a, b, e);
+    const Triangle_3 second(c, d, e);
+    int shared_count = 0;
+    for (int first_index = 0; first_index < 3; ++first_index) {
+        for (int second_index = 0; second_index < 3; ++second_index) {
+            if (first.vertex(first_index) == second.vertex(second_index)) {
+                ++shared_count;
+                break;
+            }
         }
-        if (o1 == CGAL::COPLANAR) {
-            return true;  // Both coplanar
-        }
-        return false;  // Both positive or both negative
-    };
-
-    const CGAL::Orientation orient_c = CGAL::orientation(e, a, b, c);
-    const CGAL::Orientation orient_d = CGAL::orientation(e, a, b, d);
-    const CGAL::Orientation orient_a = CGAL::orientation(e, c, d, a);
-    const CGAL::Orientation orient_b = CGAL::orientation(e, c, d, b);
-
-    // Special case: all four points are coplanar with e.
-    // Fall back to explicit segment-triangle intersection tests.
-    const bool all_coplanar =
-        (orient_c == CGAL::COPLANAR) &&
-        (orient_d == CGAL::COPLANAR) &&
-        (orient_a == CGAL::COPLANAR) &&
-        (orient_b == CGAL::COPLANAR);
-
-    if (all_coplanar) {
-        const Segment3 t1_opposite(a, b);
-        const Segment3 t2_opposite(c, d);
-        const Triangle_3 tri1(a, b, e);
-        const Triangle_3 tri2(c, d, e);
-
-        return CGAL::do_intersect(t1_opposite, tri2) || CGAL::do_intersect(t2_opposite, tri1);
+    }
+    if (shared_count == 1) {
+        return vdc::geometry::triangles_have_nontrivial_intersection(first, second);
     }
 
-    const bool intersects =
-        isNotPPorNN(orient_c, orient_d) &&
-        isNotPPorNN(orient_a, orient_b) &&
-        isNotPPorNN(orient_a, orient_c) &&
-        isNotPPorNN(orient_b, orient_d);
-
-    return intersects;
+    // One historical fixture violates the suite's single-shared-vertex domain.
+    return vdc::geometry::shared_vertex_triangles_have_nontrivial_intersection(e, a, b, c, d);
 }
 
 // ============================================================================
@@ -842,6 +821,24 @@ int main() {
     int new_correct = 0;
     std::vector<std::string> validation_issues;
 
+    const Triangle_3 shared_edge_first(
+        Point(0, 0, 0), Point(1, 0, 0), Point(0, 1, 0));
+    const Triangle_3 shared_edge_second(
+        Point(0, 0, 0), Point(1, 0, 0), Point(0, -1, 0));
+    if (vdc::geometry::triangles_have_nontrivial_intersection(
+            shared_edge_first, shared_edge_second)) {
+        validation_issues.push_back("production predicate counted a shared edge as non-trivial");
+    }
+
+    const Triangle_3 disjoint_vertices_first(
+        Point(-1, -1, 0), Point(1, -1, 0), Point(0, 1, 0));
+    const Triangle_3 disjoint_vertices_second(
+        Point(0, 0, -1), Point(0, 0, 1), Point(0.5, 0, 0));
+    if (!vdc::geometry::triangles_have_nontrivial_intersection(
+            disjoint_vertices_first, disjoint_vertices_second)) {
+        validation_issues.push_back("production predicate missed intersecting disjoint vertices");
+    }
+
     for (const auto& tc : cases) {
         bool old_result = old_method_shared_vertex_intersection(tc.e, tc.a, tc.b, tc.c, tc.d);
         bool new_result = new_method_orientation_based(tc.e, tc.a, tc.b, tc.c, tc.d);
@@ -943,5 +940,5 @@ int main() {
     }
     std::cout << "==========================================================\n";
 
-    return (disagree_old_only + disagree_new_only > 0) ? 1 : 0;
+    return (disagree_old_only + disagree_new_only > 0 || !validation_issues.empty()) ? 1 : 0;
 }

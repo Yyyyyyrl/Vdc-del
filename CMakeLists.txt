@@ -32,6 +32,11 @@ add_library(vdc_core STATIC src/grid/scalar_grid.cpp)
 target_include_directories(vdc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 vdc_configure_target(vdc_core)
 
+add_library(vdc_geometry STATIC src/geometry/triangle_intersection.cpp)
+target_include_directories(vdc_geometry PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(vdc_geometry PUBLIC vdc_core CGAL::CGAL)
+vdc_configure_target(vdc_geometry)
+
 if(VDC_BUILD_EXTRACTOR)
   find_package(Teem REQUIRED)
 
@@ -55,7 +60,7 @@ if(VDC_BUILD_EXTRACTOR)
     src/vdc_io.cpp
   )
   target_include_directories(vdc_legacy_pipeline PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-  target_link_libraries(vdc_legacy_pipeline PUBLIC vdc_core CGAL::CGAL Teem::Teem)
+  target_link_libraries(vdc_legacy_pipeline PUBLIC vdc_geometry Teem::Teem)
   vdc_configure_target(vdc_legacy_pipeline)
 
   add_executable(vdc-del src/vdc_del_main.cpp)
@@ -64,7 +69,7 @@ if(VDC_BUILD_EXTRACTOR)
 endif()
 
 add_executable(vdc-meshdist src/tools/mesh_distance.cpp)
-target_link_libraries(vdc-meshdist PRIVATE CGAL::CGAL)
+target_link_libraries(vdc-meshdist PRIVATE vdc_geometry)
 vdc_configure_target(vdc-meshdist)
 
 set(vdc_install_targets vdc-meshdist)

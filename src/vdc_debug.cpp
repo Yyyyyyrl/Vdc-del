@@ -1,6 +1,7 @@
 #include "vdc_debug.h"
 
 #include "core/vdc_commandline.h"
+#include "geometry/triangle_intersection.h"
 #include "processing/vdc_del_cycles.h"
 #include "processing/vdc_del_isosurface.h"
 #include "processing/vdc_func.h"
@@ -1414,156 +1415,79 @@ bool write_vtk_selfi_points(
 
 // Intersection helpers for simple_multi_failures summaries (debug-only).
 
-enum class TriIntersectionKind {
-    NONE = 0,
-    DISJOINT_TRIANGLE_TRIANGLE,
-    SHARED_VERTEX_T1_OPPOSITE_SEGMENT,
-    SHARED_VERTEX_T2_OPPOSITE_SEGMENT,
-    SHARED_VERTEX_INTERIOR_SEGMENT_T1_0,
-    SHARED_VERTEX_INTERIOR_SEGMENT_T1_1,
-    SHARED_VERTEX_INTERIOR_SEGMENT_T2_0,
-    SHARED_VERTEX_INTERIOR_SEGMENT_T2_1,
-};
+using TriIntersectionKind = vdc::geometry::TriangleIntersectionKind;
+using TriIntersectionTrace = vdc::geometry::TriangleIntersectionTrace;
 
-struct TriIntersectionTrace {
-    int shared_count = 0;
-    Point shared_point = Point(0, 0, 0);
-    TriIntersectionKind kind = TriIntersectionKind::NONE;
-};
-
-bool triangles_have_nontrivial_intersection(
+bool debug_triangles_have_nontrivial_intersection(
     const Triangle_3& t1,
     const Triangle_3& t2,
     TriIntersectionTrace* trace_out
 ) {
     TriIntersectionTrace trace;
-    auto segment_interior_intersects_triangle = [](
-        const Point& shared,
-        const Point& other,
-        const Triangle_3& tri
-    ) -> bool {
-        constexpr double t = 1e-6;
-        const double dx = other.x() - shared.x();
-        const double dy = other.y() - shared.y();
-        const double dz = other.z() - shared.z();
-        const double len2 = dx * dx + dy * dy + dz * dz;
-        if (len2 < 1e-24) {
+    const bool intersects =
+        vdc::geometry::triangles_have_nontrivial_intersection(t1, t2, &trace);
+    if (trace.shared_count != 1) {
+        if (trace_out != nullptr) {
+            *trace_out = trace;
+        }
+        return intersects;
+    }
+
+    // Package 4 preserves the legacy debug decision for shared-vertex cases.
+    // Package 7 will unify this diagnostic classifier with production after
+    // direct trace-parity coverage exists.
+    const std::array<Point, 3> first = {t1.vertex(0), t1.vertex(1), t1.vertex(2)};
+    const std::array<Point, 3> second = {t2.vertex(0), t2.vertex(1), t2.vertex(2)};
+    std::array<Point, 2> first_other;
+    std::array<Point, 2> second_other;
+    int first_count = 0;
+    int second_count = 0;
+    for (const Point& point : first) {
+        if (point != trace.shared_point && first_count < 2) {
+            first_other[static_cast<std::size_t>(first_count++)] = point;
+        }
+    }
+    for (const Point& point : second) {
+        if (point != trace.shared_point && second_count < 2) {
+            second_other[static_cast<std::size_t>(second_count++)] = point;
+        }
+    }
+
+    auto interior_segment_intersects = [](
+        const Point& shared, const Point& other, const Triangle_3& triangle) {
+        constexpr double kNudge = 1e-6;
+        const Vector3 direction = other - shared;
+        if (direction.squared_length() < 1e-24) {
             return false;
         }
-
-        const Point nudged(
-            shared.x() + t * dx,
-            shared.y() + t * dy,
-            shared.z() + t * dz);
-        if (nudged == other) {
-            return false;
-        }
-
-        return CGAL::do_intersect(Segment3(nudged, other), tri);
+        const Point nudged = shared + kNudge * direction;
+        return nudged != other && CGAL::do_intersect(Segment3(nudged, other), triangle);
     };
 
-    const std::array<Point, 3> t1v = {t1.vertex(0), t1.vertex(1), t1.vertex(2)};
-    const std::array<Point, 3> t2v = {t2.vertex(0), t2.vertex(1), t2.vertex(2)};
-    int shared_count = 0;
-    Point shared_point = t1v[0];
-    for (const Point& a : t1v) {
-        for (const Point& b : t2v) {
-            if (a == b) {
-                if (shared_count == 0) {
-                    shared_point = a;
-                }
-                ++shared_count;
-                break;
-            }
-        }
-        if (shared_count >= 2) {
-            break;
+    bool legacy_intersects = false;
+    if (first_count == 2 && second_count == 2) {
+        if (interior_segment_intersects(trace.shared_point, first_other[0], t2)) {
+            trace.kind = TriIntersectionKind::SharedVertexInteriorSegmentT1_0;
+            legacy_intersects = true;
+        } else if (interior_segment_intersects(trace.shared_point, first_other[1], t2)) {
+            trace.kind = TriIntersectionKind::SharedVertexInteriorSegmentT1_1;
+            legacy_intersects = true;
+        } else if (interior_segment_intersects(trace.shared_point, second_other[0], t1)) {
+            trace.kind = TriIntersectionKind::SharedVertexInteriorSegmentT2_0;
+            legacy_intersects = true;
+        } else if (interior_segment_intersects(trace.shared_point, second_other[1], t1)) {
+            trace.kind = TriIntersectionKind::SharedVertexInteriorSegmentT2_1;
+            legacy_intersects = true;
         }
     }
-    trace.shared_count = shared_count;
-    trace.shared_point = shared_point;
-
-    if (shared_count == 0) {
-        if (CGAL::do_intersect(t1, t2)) {
-            trace.kind = TriIntersectionKind::DISJOINT_TRIANGLE_TRIANGLE;
-            if (trace_out) {
-                *trace_out = trace;
-            }
-            return true;
-        }
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return false;
-    }
-
-    if (shared_count >= 2) {
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return false;
-    }
-
-    const Point& s = shared_point;
-
-    std::array<Point, 2> t1_other;
-    std::array<Point, 2> t2_other;
-    int t1_count = 0;
-    int t2_count = 0;
-    for (const Point& p : t1v) {
-        if (p != s && t1_count < 2) {
-            t1_other[static_cast<size_t>(t1_count++)] = p;
-        }
-    }
-    for (const Point& p : t2v) {
-        if (p != s && t2_count < 2) {
-            t2_other[static_cast<size_t>(t2_count++)] = p;
-        }
-    }
-    if (t1_count != 2 || t2_count != 2) {
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return false;
-    }
-
-    if (segment_interior_intersects_triangle(s, t1_other[0], t2)) {
-        trace.kind = TriIntersectionKind::SHARED_VERTEX_INTERIOR_SEGMENT_T1_0;
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return true;
-    }
-    if (segment_interior_intersects_triangle(s, t1_other[1], t2)) {
-        trace.kind = TriIntersectionKind::SHARED_VERTEX_INTERIOR_SEGMENT_T1_1;
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return true;
-    }
-    if (segment_interior_intersects_triangle(s, t2_other[0], t1)) {
-        trace.kind = TriIntersectionKind::SHARED_VERTEX_INTERIOR_SEGMENT_T2_0;
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return true;
-    }
-    if (segment_interior_intersects_triangle(s, t2_other[1], t1)) {
-        trace.kind = TriIntersectionKind::SHARED_VERTEX_INTERIOR_SEGMENT_T2_1;
-        if (trace_out) {
-            *trace_out = trace;
-        }
-        return true;
-    }
-
-    if (trace_out) {
+    if (trace_out != nullptr) {
         *trace_out = trace;
     }
-    return false;
+    return legacy_intersects;
 }
 
 bool triangles_have_nontrivial_intersection(const Triangle_3& t1, const Triangle_3& t2) {
-    return triangles_have_nontrivial_intersection(t1, t2, nullptr);
+    return vdc::geometry::triangles_have_nontrivial_intersection(t1, t2);
 }
 
 struct IsovertexKey {
@@ -1797,7 +1721,7 @@ std::optional<SelfIntersectionWitnessTrace> first_within_cycle_intersection_trac
         for (size_t i = 0; i < tris.size(); ++i) {
             for (size_t j = i + 1; j < tris.size(); ++j) {
                 TriIntersectionTrace trace;
-                if (triangles_have_nontrivial_intersection(tris[i], tris[j], &trace)) {
+                if (debug_triangles_have_nontrivial_intersection(tris[i], tris[j], &trace)) {
                     return SelfIntersectionWitnessTrace{
                         static_cast<int>(c), static_cast<int>(c), i, j, trace};
                 }
@@ -1815,7 +1739,7 @@ std::optional<SelfIntersectionWitnessTrace> first_between_cycle_intersection_tra
             for (size_t i = 0; i < cycle_triangles[c0].size(); ++i) {
                 for (size_t j = 0; j < cycle_triangles[c1].size(); ++j) {
                     TriIntersectionTrace trace;
-                    if (triangles_have_nontrivial_intersection(
+                    if (debug_triangles_have_nontrivial_intersection(
                             cycle_triangles[c0][i], cycle_triangles[c1][j], &trace)) {
                         return SelfIntersectionWitnessTrace{
                             static_cast<int>(c0), static_cast<int>(c1), i, j, trace};
@@ -1856,14 +1780,14 @@ bool write_simple_multi_failure_summary_txt(
 
     auto kind_name = [](TriIntersectionKind k) -> const char* {
         switch (k) {
-            case TriIntersectionKind::NONE: return "NONE";
-            case TriIntersectionKind::DISJOINT_TRIANGLE_TRIANGLE: return "DISJOINT_TRIANGLE_TRIANGLE";
-            case TriIntersectionKind::SHARED_VERTEX_T1_OPPOSITE_SEGMENT: return "SHARED_VERTEX_T1_OPPOSITE_SEGMENT";
-            case TriIntersectionKind::SHARED_VERTEX_T2_OPPOSITE_SEGMENT: return "SHARED_VERTEX_T2_OPPOSITE_SEGMENT";
-            case TriIntersectionKind::SHARED_VERTEX_INTERIOR_SEGMENT_T1_0: return "SHARED_VERTEX_INTERIOR_SEGMENT_T1_0";
-            case TriIntersectionKind::SHARED_VERTEX_INTERIOR_SEGMENT_T1_1: return "SHARED_VERTEX_INTERIOR_SEGMENT_T1_1";
-            case TriIntersectionKind::SHARED_VERTEX_INTERIOR_SEGMENT_T2_0: return "SHARED_VERTEX_INTERIOR_SEGMENT_T2_0";
-            case TriIntersectionKind::SHARED_VERTEX_INTERIOR_SEGMENT_T2_1: return "SHARED_VERTEX_INTERIOR_SEGMENT_T2_1";
+            case TriIntersectionKind::None: return "NONE";
+            case TriIntersectionKind::DisjointTriangleTriangle: return "DISJOINT_TRIANGLE_TRIANGLE";
+            case TriIntersectionKind::SharedVertexT1OppositeSegment: return "SHARED_VERTEX_T1_OPPOSITE_SEGMENT";
+            case TriIntersectionKind::SharedVertexT2OppositeSegment: return "SHARED_VERTEX_T2_OPPOSITE_SEGMENT";
+            case TriIntersectionKind::SharedVertexInteriorSegmentT1_0: return "SHARED_VERTEX_INTERIOR_SEGMENT_T1_0";
+            case TriIntersectionKind::SharedVertexInteriorSegmentT1_1: return "SHARED_VERTEX_INTERIOR_SEGMENT_T1_1";
+            case TriIntersectionKind::SharedVertexInteriorSegmentT2_0: return "SHARED_VERTEX_INTERIOR_SEGMENT_T2_0";
+            case TriIntersectionKind::SharedVertexInteriorSegmentT2_1: return "SHARED_VERTEX_INTERIOR_SEGMENT_T2_1";
             default: return "UNKNOWN";
         }
     };

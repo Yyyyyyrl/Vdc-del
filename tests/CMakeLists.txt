@@ -23,7 +23,8 @@ add_test(NAME unit.scalar_grid COMMAND vdc-test-scalar-grid)
 set_tests_properties(unit.scalar_grid PROPERTIES LABELS unit)
 
 add_executable(vdc-test-triangle-intersection test_triangle_intersection.cpp)
-target_link_libraries(vdc-test-triangle-intersection PRIVATE CGAL::CGAL)
+target_link_libraries(vdc-test-triangle-intersection PRIVATE vdc_geometry)
+vdc_configure_target(vdc-test-triangle-intersection)
 add_test(NAME unit.triangle_intersection COMMAND vdc-test-triangle-intersection)
 set_tests_properties(unit.triangle_intersection PROPERTIES LABELS unit)
 
