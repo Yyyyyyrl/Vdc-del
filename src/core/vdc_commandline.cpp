@@ -1,6 +1,7 @@
 #include "core/vdc_commandline.h"
 #include "core/vdc_debug.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <sstream>
@@ -16,6 +17,7 @@ void usage_message()
     std::cout << "  [-move_cap_strict] [-move_cap_relax] [-no_move_cap]\n";
     std::cout << "  [-out_delv [\"xmin ymin zmin\" \"xmax ymax zmax\"]]\n";
     std::cout << "  [-refine_small_angles] [-min_angle {deg}] [-max_angle {deg}]\n";
+    std::cout << "  [-refine_max_iterations {n}] [-refine_max_inserted_per_iteration {n}]\n";
     std::cout << "  [-no_dihedral_flip] [-dihedral_angle_threshold {deg}]\n";
     std::cout << "  [-terse] [-timing_stats] [-no_modcyc] [-help]\n\n";
     std::cout << "Use -help for detailed option descriptions.\n";
@@ -58,6 +60,8 @@ void print_help()
     std::cout << "                               Default: 20 (also used when -refine_small_angles is set without -min_angle/-max_angle).\n";
     std::cout << "  -max_angle {deg}            : Trigger refinement if any isosurface-facet triangle angle (per-site iso-sample) is above this threshold.\n";
     std::cout << "                               Default: off.\n";
+    std::cout << "  -refine_max_iterations {n}  : Maximum number of refinement iterations (default: 10).\n";
+    std::cout << "  -refine_max_inserted_per_iteration {n}: Maximum sites inserted in one refinement iteration (default: 500).\n";
     std::cout << "  -no_dihedral_flip           : Do not flip cell sign when a cell has 3/4 isosurface facets\n";
     std::cout << "                               and any dihedral angle between those facets is below the threshold.\n";
     std::cout << "  -dihedral_angle_threshold {deg}     : Dihedral angle threshold in degrees (default: 5).\n";
@@ -261,6 +265,16 @@ void parse_arguments(int argc, char *argv[], VdcParam &vp)
         {
             vp.refine_max_surface_angle_deg = std::atof(argv[++i]);
             vp.refine_max_angle_enabled = true;
+            vp.refine_small_angles = true;
+        }
+        else if (arg == "-refine_max_iterations" && i + 1 < argc)
+        {
+            vp.refine_max_iterations = std::max(0, std::atoi(argv[++i]));
+            vp.refine_small_angles = true;
+        }
+        else if (arg == "-refine_max_inserted_per_iteration" && i + 1 < argc)
+        {
+            vp.refine_max_inserted_per_iteration = std::max(0, std::atoi(argv[++i]));
             vp.refine_small_angles = true;
         }
         else if (arg == "-no_dihedral_flip")

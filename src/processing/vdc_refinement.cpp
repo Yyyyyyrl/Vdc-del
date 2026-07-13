@@ -139,8 +139,9 @@ RefinementStats refine_delaunay(Delaunay &dt,
     }
 
     const float isovalue = params.isovalue;
-    const int max_iterations = 10;
-    const std::size_t max_insert_per_iteration = 500;
+    const int max_iterations = std::max(0, params.refine_max_iterations);
+    const std::size_t max_insert_per_iteration =
+        static_cast<std::size_t>(std::max(0, params.refine_max_inserted_per_iteration));
     int vertex_index = next_vertex_index(dt);
 
     for (int iter = 0; iter < max_iterations; ++iter)

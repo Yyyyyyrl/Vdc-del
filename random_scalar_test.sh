@@ -39,8 +39,8 @@ BASE_SEED=""
 NUM_JOBS=""
 
 # Configurations: name and flags (same as vdc_test.sh)
-CONFIG_NAMES=("default" "sep2_dist2" "sep2_dist3" "sep3_dist4" "sep4_dist5")
-CONFIG_FLAGS=("" "-sep_split 2 -sep_dist 2" "-sep_split 2 -sep_dist 3" "-sep_split 3 -sep_dist 4" "-sep_split 4 -sep_dist 5") 
+CONFIG_NAMES=("sep2_dist2" "sep1_dist2")
+CONFIG_FLAGS=("-use_sep_dir -move_cap_strict -sep_split 2 -sep_dist 2" "-use_sep_dir -move_cap_strict -sep_split 1 -sep_dist 2") 
 
 NUM_CONFIGS=${#CONFIG_NAMES[@]}
 
@@ -157,7 +157,7 @@ echo "Generating $NUM_FIELDS random scalar fields..."
 for ((f=0; f<NUM_FIELDS; f++)); do
     FIELD_SEED=$((BASE_SEED + f * 1000))
     NRRD_FILE="$NRRD_DIR/field_${f}_seed_${FIELD_SEED}.nrrd"
-    $IJK_GEN -field randomint -dim 3 -asize "$GRID_DIM" -maxval "$MAX_VAL" -seed "$FIELD_SEED" "$NRRD_FILE" > /dev/null 2>&1
+    $IJK_GEN -field randomP -dim 3 -asize "$GRID_DIM" -maxexp 2 -base 100 -seed "$FIELD_SEED" "$NRRD_FILE" > /dev/null 2>&1
 done
 echo "Done generating fields."
 echo ""

@@ -92,5 +92,21 @@ Library/
 
 # Documents and helping write ups
 *.txt
-*.md 
+*.md
 !README.md
+*.docx
+*.tex
+paper/
+
+# Generated experiment/debug output directories
+tmp/
+analysis/
+dir_test/
+comparison/
+random_remain/
+*_dump/
+temp_bd/
+build-debug/
+latest_*/
+random_scalar_issue_cases*/
+cgal_3d_mesh/build*/

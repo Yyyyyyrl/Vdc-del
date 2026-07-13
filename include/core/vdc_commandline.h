@@ -60,6 +60,8 @@ struct VdcParam {
     double refine_min_surface_angle_deg; //!< Target min surface angle (deg) for optional refinement
     double refine_max_surface_angle_deg; //!< Target max surface angle (deg) triggering refinement when large
     int refine_insert_resolution;        //!< 1=cube center, 2=2x2x2, 3=3x3x3 subcell
+    int refine_max_iterations;          //!< Max refinement passes over bipolar facets
+    int refine_max_inserted_per_iteration; //!< Max new Delaunay sites inserted in one refinement pass
 
     //! @brief Constructor to initialize default parameter values.
     VdcParam()
@@ -100,7 +102,9 @@ struct VdcParam {
           site_subdiv(0),
           refine_min_surface_angle_deg(20.0),
           refine_max_surface_angle_deg(-1.0),
-          refine_insert_resolution(3)
+          refine_insert_resolution(3),
+          refine_max_iterations(10),
+          refine_max_inserted_per_iteration(500)
     {}
 
     //! @brief Print VDC parameters for debugging
@@ -134,6 +138,8 @@ struct VdcParam {
         out << "  Refine min surface angle (deg): " << refine_min_surface_angle_deg << "\n";
         out << "  Refine max surface angle (deg): " << refine_max_surface_angle_deg << "\n";
         out << "  Refine insert resolution: " << refine_insert_resolution << "\n";
+        out << "  Refine max iterations: " << refine_max_iterations << "\n";
+        out << "  Refine max inserted per iteration: " << refine_max_inserted_per_iteration << "\n";
         out << "  Mod cyc: " << (mod_cyc ? "true" : "false") << "\n";
         out << "  Flip small-dihedral cells: " << (flip_small_dihedral_cells ? "true" : "false")
             << " (threshold=" << dihedral_angle_threshold_deg << " deg)\n";

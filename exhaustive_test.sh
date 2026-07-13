@@ -30,7 +30,7 @@ set -o pipefail
 VDC_EXEC="./build/vdc-del"
 IJK_EXEC="tool/ijkmeshinfo"
 DATA_DIR="data/volvis"
-OUTPUT_DIR="./exhaustive_results"
+OUTPUT_DIR="./latest_result_with_simp_cyc"
 TMP_DIR=""
 ERROR_LOG=""
 RESUME_MODE=false
@@ -41,12 +41,21 @@ ISOVALUE_INCREMENT="0.1"
 # Dataset ranges: "dataset:start_isovalue:end_isovalue"
 # Modify these ranges based on your needs (all use ISOVALUE_INCREMENT)
 DATASET_RANGES=(
+    "lobster:10:200"
+    "BluntFin:10:200"
+    "silicum:10:200"
     "aneurysm:10:200"
+    "fuel:10:200"
+    "bonsai:10:200"
+    "engine:10:200"
+    "neghip:10:200"
+    "frog:10:200"
+    "marschnerlobb:10:200"
 )
 
 # Configurations: name and flags
-CONFIG_NAMES=("sep2_dist2")
-CONFIG_FLAGS=("-sep_split 2 -sep_dist 2")
+CONFIG_NAMES=("sep_2_dist_2")
+CONFIG_FLAGS=("-sep_split 2 -sep_dist 2 -use_sep_dir -move_cap_strict")
 
 # Filtering options
 FILTER_DATASET=""
@@ -516,15 +525,17 @@ for dataset in "${DATASETS_TO_TEST[@]}"; do
                     if (selfi_max == "" || $10 > selfi_max) { selfi_max = $10; selfi_max_iso = $3 }
                 }
                 
-                # Angles
+                # Angles - collect into arrays for percentile computation
                 if ($11 ~ /^[0-9.]+$/) {
                     min_angle_sum += $11
+                    min_angle_vals[min_angle_count] = $11 + 0
                     min_angle_count++
                     if (min_angle_min == "" || $11 < min_angle_min) { min_angle_min = $11; min_angle_min_iso = $3 }
                     if (min_angle_max == "" || $11 > min_angle_max) { min_angle_max = $11; min_angle_max_iso = $3 }
                 }
                 if ($12 ~ /^[0-9.]+$/) {
                     max_angle_sum += $12
+                    max_angle_vals[max_angle_count] = $12 + 0
                     max_angle_count++
                     if (max_angle_max == "" || $12 > max_angle_max) { max_angle_max = $12; max_angle_max_iso = $3 }
                     if (max_angle_min == "" || $12 < max_angle_min) { max_angle_min = $12; max_angle_min_iso = $3 }
@@ -580,8 +591,31 @@ for dataset in "${DATASETS_TO_TEST[@]}"; do
                     if (angle30_max == "" || $17 > angle30_max) { angle30_max = $17; angle30_max_iso = $3 }
                 }
             }
+            function sort_arr(arr, n,    i, j, tmp) {
+                for (i = 1; i < n; i++) {
+                    tmp = arr[i]
+                    j = i - 1
+                    while (j >= 0 && arr[j] > tmp) {
+                        arr[j+1] = arr[j]
+                        j--
+                    }
+                    arr[j+1] = tmp
+                }
+            }
+            function percentile(arr, n, p,    k, f) {
+                if (n == 0) return 0
+                if (n == 1) return arr[0]
+                f = (p / 100.0) * (n - 1)
+                k = int(f)
+                if (k >= n - 1) return arr[n - 1]
+                return arr[k] + (f - k) * (arr[k + 1] - arr[k])
+            }
             END {
                 if (count > 0) {
+                    # Sort angle arrays for percentile computation
+                    sort_arr(min_angle_vals, min_angle_count)
+                    sort_arr(max_angle_vals, max_angle_count)
+
                     printf "Total tests:               %d\n", count
                     printf "\n"
                     printf "Timing (seconds):\n"
@@ -600,8 +634,18 @@ for dataset in "${DATASETS_TO_TEST[@]}"; do
                     printf "  Total sum:               %d\n", selfi_sum
                     printf "\n"
                     printf "Angles:\n"
-                    printf "  Min angle: worst=%.2f (iso=%s), best=%.2f (iso=%s), avg=%.2f\n", min_angle_min, min_angle_min_iso, min_angle_max, min_angle_max_iso, (min_angle_count > 0 ? min_angle_sum / min_angle_count : 0)
-                    printf "  Max angle: worst=%.2f (iso=%s), best=%.2f (iso=%s), avg=%.2f\n", max_angle_max, max_angle_max_iso, max_angle_min, max_angle_min_iso, (max_angle_count > 0 ? max_angle_sum / max_angle_count : 0)
+                    printf "  Min angle: worst=%.2f (iso=%s), best=%.2f (iso=%s)\n", min_angle_min, min_angle_min_iso, min_angle_max, min_angle_max_iso
+                    printf "             avg=%.2f, median=%.2f, P25=%.2f, P75=%.2f\n", \
+                        (min_angle_count > 0 ? min_angle_sum / min_angle_count : 0), \
+                        percentile(min_angle_vals, min_angle_count, 50), \
+                        percentile(min_angle_vals, min_angle_count, 25), \
+                        percentile(min_angle_vals, min_angle_count, 75)
+                    printf "  Max angle: worst=%.2f (iso=%s), best=%.2f (iso=%s)\n", max_angle_max, max_angle_max_iso, max_angle_min, max_angle_min_iso
+                    printf "             avg=%.2f, median=%.2f, P25=%.2f, P75=%.2f\n", \
+                        (max_angle_count > 0 ? max_angle_sum / max_angle_count : 0), \
+                        percentile(max_angle_vals, max_angle_count, 50), \
+                        percentile(max_angle_vals, max_angle_count, 25), \
+                        percentile(max_angle_vals, max_angle_count, 75)
                     printf "\n"
                     printf "Non-manifold totals:\n"
                     printf "  Edges sum:               %d\n", nm_edges_sum
