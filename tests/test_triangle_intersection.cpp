@@ -839,6 +839,48 @@ int main() {
         validation_issues.push_back("production predicate missed intersecting disjoint vertices");
     }
 
+    vdc::geometry::TriangleIntersectionTrace diagnostic_trace;
+    const Point diagnostic_shared(0, 0, 0);
+    const Triangle_3 diagnostic_first_match(
+        Point(2, -0.25, 0), Point(2, 0.25, 0), diagnostic_shared);
+    const Triangle_3 diagnostic_target(
+        Point(1, -1, 0), Point(1, 1, 0), diagnostic_shared);
+    if (!vdc::geometry::triangles_have_nontrivial_intersection_for_diagnostics(
+            diagnostic_first_match, diagnostic_target, &diagnostic_trace) ||
+        diagnostic_trace.shared_count != 1 ||
+        diagnostic_trace.kind !=
+            vdc::geometry::TriangleIntersectionKind::SharedVertexInteriorSegmentT1_0) {
+        validation_issues.push_back(
+            "diagnostic predicate did not preserve first-match T1 segment classification");
+    }
+
+    const Triangle_3 diagnostic_second_match(
+        Point(0, 0, 1), Point(2, 0, 0), diagnostic_shared);
+    if (!vdc::geometry::triangles_have_nontrivial_intersection_for_diagnostics(
+            diagnostic_second_match, diagnostic_target, &diagnostic_trace) ||
+        diagnostic_trace.kind !=
+            vdc::geometry::TriangleIntersectionKind::SharedVertexInteriorSegmentT1_1) {
+        validation_issues.push_back(
+            "diagnostic predicate did not preserve second T1 segment classification");
+    }
+
+    if (vdc::geometry::triangles_have_nontrivial_intersection_for_diagnostics(
+            shared_edge_first, shared_edge_second, &diagnostic_trace) ||
+        diagnostic_trace.shared_count < 2 ||
+        diagnostic_trace.kind != vdc::geometry::TriangleIntersectionKind::None) {
+        validation_issues.push_back(
+            "diagnostic predicate changed the production shared-edge policy");
+    }
+
+    if (!vdc::geometry::triangles_have_nontrivial_intersection_for_diagnostics(
+            disjoint_vertices_first, disjoint_vertices_second, &diagnostic_trace) ||
+        diagnostic_trace.shared_count != 0 ||
+        diagnostic_trace.kind !=
+            vdc::geometry::TriangleIntersectionKind::DisjointTriangleTriangle) {
+        validation_issues.push_back(
+            "diagnostic predicate changed the production disjoint-vertex policy");
+    }
+
     for (const auto& tc : cases) {
         bool old_result = old_method_shared_vertex_intersection(tc.e, tc.a, tc.b, tc.c, tc.d);
         bool new_result = new_method_orientation_based(tc.e, tc.a, tc.b, tc.c, tc.d);

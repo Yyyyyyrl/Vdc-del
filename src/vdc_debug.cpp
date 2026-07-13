@@ -1,6 +1,8 @@
 #include "vdc_debug.h"
 
 #include "core/vdc_commandline.h"
+#include "cycles/cycle_resolution.h"
+#include "cycles/cycle_validation.h"
 #include "geometry/triangle_intersection.h"
 #include "processing/vdc_del_cycles.h"
 #include "processing/vdc_del_isosurface.h"
@@ -1158,22 +1160,6 @@ std::string prepare_multi_isov_trace_dir(const char* argv0, const VdcParam& para
 // Self-intersection tracing + dump utilities (moved from vdc_del_cycles.cpp)
 // -----------------------------------------------------------------------------
 
-// Declared in src/processing/vdc_del_cycles.cpp (algorithm code).
-ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
-    Vertex_handle v,
-    std::vector<Point>& cycle_isovertices,
-    const Delaunay& dt,
-    const std::vector<Cell_handle>& cell_by_index,
-    std::vector<Point>* geometric_attempt_positions_out,
-    bool use_sep_dir);
-
-// Declared in src/processing/vdc_del_cycles.cpp (algorithm code).
-bool check_self_intersection(
-    Vertex_handle v,
-    const std::vector<Point>& cycle_isovertices,
-    const Delaunay& dt,
-    const std::vector<Cell_handle>& cell_by_index);
-
 namespace {
 
 using Triangle_3 = K::Triangle_3;
@@ -1405,78 +1391,6 @@ bool write_vtk_selfi_points(
 using TriIntersectionKind = vdc::geometry::TriangleIntersectionKind;
 using TriIntersectionTrace = vdc::geometry::TriangleIntersectionTrace;
 
-bool debug_triangles_have_nontrivial_intersection(
-    const Triangle_3& t1,
-    const Triangle_3& t2,
-    TriIntersectionTrace* trace_out
-) {
-    TriIntersectionTrace trace;
-    const bool intersects =
-        vdc::geometry::triangles_have_nontrivial_intersection(t1, t2, &trace);
-    if (trace.shared_count != 1) {
-        if (trace_out != nullptr) {
-            *trace_out = trace;
-        }
-        return intersects;
-    }
-
-    // Package 4 preserves the legacy debug decision for shared-vertex cases.
-    // Package 7 will unify this diagnostic classifier with production after
-    // direct trace-parity coverage exists.
-    const std::array<Point, 3> first = {t1.vertex(0), t1.vertex(1), t1.vertex(2)};
-    const std::array<Point, 3> second = {t2.vertex(0), t2.vertex(1), t2.vertex(2)};
-    std::array<Point, 2> first_other;
-    std::array<Point, 2> second_other;
-    int first_count = 0;
-    int second_count = 0;
-    for (const Point& point : first) {
-        if (point != trace.shared_point && first_count < 2) {
-            first_other[static_cast<std::size_t>(first_count++)] = point;
-        }
-    }
-    for (const Point& point : second) {
-        if (point != trace.shared_point && second_count < 2) {
-            second_other[static_cast<std::size_t>(second_count++)] = point;
-        }
-    }
-
-    auto interior_segment_intersects = [](
-        const Point& shared, const Point& other, const Triangle_3& triangle) {
-        constexpr double kNudge = 1e-6;
-        const Vector3 direction = other - shared;
-        if (direction.squared_length() < 1e-24) {
-            return false;
-        }
-        const Point nudged = shared + kNudge * direction;
-        return nudged != other && CGAL::do_intersect(Segment3(nudged, other), triangle);
-    };
-
-    bool legacy_intersects = false;
-    if (first_count == 2 && second_count == 2) {
-        if (interior_segment_intersects(trace.shared_point, first_other[0], t2)) {
-            trace.kind = TriIntersectionKind::SharedVertexInteriorSegmentT1_0;
-            legacy_intersects = true;
-        } else if (interior_segment_intersects(trace.shared_point, first_other[1], t2)) {
-            trace.kind = TriIntersectionKind::SharedVertexInteriorSegmentT1_1;
-            legacy_intersects = true;
-        } else if (interior_segment_intersects(trace.shared_point, second_other[0], t1)) {
-            trace.kind = TriIntersectionKind::SharedVertexInteriorSegmentT2_0;
-            legacy_intersects = true;
-        } else if (interior_segment_intersects(trace.shared_point, second_other[1], t1)) {
-            trace.kind = TriIntersectionKind::SharedVertexInteriorSegmentT2_1;
-            legacy_intersects = true;
-        }
-    }
-    if (trace_out != nullptr) {
-        *trace_out = trace;
-    }
-    return legacy_intersects;
-}
-
-bool triangles_have_nontrivial_intersection(const Triangle_3& t1, const Triangle_3& t2) {
-    return vdc::geometry::triangles_have_nontrivial_intersection(t1, t2);
-}
-
 struct IsovertexKey {
     int delv = -1;
     int cycle = -1;
@@ -1649,7 +1563,8 @@ bool cycle_triangles_have_within_cycle_intersection(
     for (const auto& tris : cycle_triangles) {
         for (size_t i = 0; i < tris.size(); ++i) {
             for (size_t j = i + 1; j < tris.size(); ++j) {
-                if (triangles_have_nontrivial_intersection(tris[i], tris[j])) {
+                if (vdc::geometry::triangles_have_nontrivial_intersection(
+                        tris[i], tris[j])) {
                     return true;
                 }
             }
@@ -1665,7 +1580,7 @@ std::optional<std::pair<int, int>> first_between_cycle_intersection_pair(
         for (size_t j = i + 1; j < cycle_triangles.size(); ++j) {
             for (const auto& t1 : cycle_triangles[i]) {
                 for (const auto& t2 : cycle_triangles[j]) {
-                    if (triangles_have_nontrivial_intersection(t1, t2)) {
+                    if (vdc::geometry::triangles_have_nontrivial_intersection(t1, t2)) {
                         return std::pair<int, int>(static_cast<int>(i), static_cast<int>(j));
                     }
                 }
@@ -1691,7 +1606,8 @@ std::optional<SelfIntersectionWitnessTrace> first_within_cycle_intersection_trac
         for (size_t i = 0; i < tris.size(); ++i) {
             for (size_t j = i + 1; j < tris.size(); ++j) {
                 TriIntersectionTrace trace;
-                if (debug_triangles_have_nontrivial_intersection(tris[i], tris[j], &trace)) {
+                if (vdc::geometry::triangles_have_nontrivial_intersection_for_diagnostics(
+                        tris[i], tris[j], &trace)) {
                     return SelfIntersectionWitnessTrace{
                         static_cast<int>(c), static_cast<int>(c), i, j, trace};
                 }
@@ -1709,7 +1625,7 @@ std::optional<SelfIntersectionWitnessTrace> first_between_cycle_intersection_tra
             for (size_t i = 0; i < cycle_triangles[c0].size(); ++i) {
                 for (size_t j = 0; j < cycle_triangles[c1].size(); ++j) {
                     TriIntersectionTrace trace;
-                    if (debug_triangles_have_nontrivial_intersection(
+                    if (vdc::geometry::triangles_have_nontrivial_intersection_for_diagnostics(
                             cycle_triangles[c0][i], cycle_triangles[c1][j], &trace)) {
                         return SelfIntersectionWitnessTrace{
                             static_cast<int>(c0), static_cast<int>(c1), i, j, trace};
@@ -2154,7 +2070,7 @@ void dump_multi_isov_trace_case(
     {
         std::vector<Point> attempt = baseline_positions;
         std::vector<Point> attempt_out;
-        (void)try_resolve_multicycle_by_cycle_separation_tests(
+        (void)vdc::cycles::try_resolve_multicycle_by_cycle_separation_tests(
             v, attempt, dt, cell_by_index, &attempt_out, use_sep_dir);
         if (!attempt_out.empty()) {
             const char* stage = use_sep_dir ? "sep_dir_attempt" : "pairwise_attempt";
@@ -2215,7 +2131,8 @@ void finalize_multi_isov_trace(
         if (vh->info().facet_cycles.size() < 2) continue;
 
         const auto& isovertices = vh->info().cycle_isovertices;
-        if (!check_self_intersection(vh, isovertices, dt, cell_by_index)) {
+        if (!vdc::cycles::check_self_intersection(
+                vh, isovertices, dt, cell_by_index)) {
             continue;
         }
 

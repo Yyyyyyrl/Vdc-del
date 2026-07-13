@@ -63,6 +63,11 @@ if(VDC_BUILD_EXTRACTOR)
     src/processing/vdc_site_select.cpp
     src/processing/vdc_refinement.cpp
     src/processing/vdc_del_cells.cpp
+    src/processing/vdc_isovertex_snapshot.cpp
+    src/processing/vdc_cycle_position_adapter.cpp
+    src/cycles/cycle_positioning.cpp
+    src/cycles/cycle_resolution.cpp
+    src/cycles/cycle_validation.cpp
     src/processing/vdc_del_cycles.cpp
     src/processing/vdc_del_triangles.cpp
     src/vdc_io.cpp

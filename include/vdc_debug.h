@@ -27,7 +27,10 @@ void write_dummy_points(vdc::ScalarGrid& grid, std::vector<Point> dummy_points);
 
 struct DelaunayIsosurface;
 struct VdcParam;
+
+namespace vdc::cycles {
 struct CycleIsovertexOptions;
+}
 
 namespace vdc_debug {
 
@@ -228,7 +231,7 @@ void dump_sep_dir_normals_trace(
     const std::string& trace_suffix = "");
 
 void finalize_multi_isov_trace(
-    const CycleIsovertexOptions& options,
+    const vdc::cycles::CycleIsovertexOptions& options,
     const std::unordered_set<int>& local_unresolved_dumped_vertices,
     const std::vector<Vertex_handle>& multi_cycle_vertices,
     const Delaunay& dt,

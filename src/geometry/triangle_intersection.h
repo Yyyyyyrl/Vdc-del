@@ -40,6 +40,15 @@ struct TriangleIntersectionTrace {
     const Triangle3& second,
     TriangleIntersectionTrace* trace = nullptr);
 
+// Preserves the legacy trace-classification policy used by diagnostic summaries.
+// For triangles sharing exactly one vertex, this uses a 1e-6 interior-segment
+// nudge and records the first matching segment. Production decisions must use
+// triangles_have_nontrivial_intersection instead.
+[[nodiscard]] bool triangles_have_nontrivial_intersection_for_diagnostics(
+    const Triangle3& first,
+    const Triangle3& second,
+    TriangleIntersectionTrace* trace = nullptr);
+
 } // namespace vdc::geometry
 
 #endif // VDC_GEOMETRY_TRIANGLE_INTERSECTION_H

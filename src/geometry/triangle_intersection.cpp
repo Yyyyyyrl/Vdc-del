@@ -12,6 +12,21 @@ bool not_same_nonzero_orientation(CGAL::Orientation first, CGAL::Orientation sec
     return first != second || first == CGAL::COPLANAR;
 }
 
+bool diagnostic_interior_segment_intersects(
+    const Point3& shared,
+    const Point3& other,
+    const Triangle3& triangle)
+{
+    constexpr double kNudge = 1e-6;
+    const Kernel::Vector_3 direction = other - shared;
+    if (direction.squared_length() < 1e-24) {
+        return false;
+    }
+    const Point3 nudged = shared + kNudge * direction;
+    return nudged != other &&
+           CGAL::do_intersect(Kernel::Segment_3(nudged, other), triangle);
+}
+
 } // namespace
 
 bool shared_vertex_triangles_have_nontrivial_intersection(
@@ -127,6 +142,66 @@ bool triangles_have_nontrivial_intersection(
         *trace_out = trace;
     }
     return intersects;
+}
+
+bool triangles_have_nontrivial_intersection_for_diagnostics(
+    const Triangle3& first_triangle,
+    const Triangle3& second_triangle,
+    TriangleIntersectionTrace* trace_out)
+{
+    TriangleIntersectionTrace trace;
+    const bool intersects = triangles_have_nontrivial_intersection(
+        first_triangle, second_triangle, &trace);
+    if (trace.shared_count != 1) {
+        if (trace_out != nullptr) {
+            *trace_out = trace;
+        }
+        return intersects;
+    }
+
+    const std::array<Point3, 3> first = {
+        first_triangle.vertex(0), first_triangle.vertex(1), first_triangle.vertex(2)};
+    const std::array<Point3, 3> second = {
+        second_triangle.vertex(0), second_triangle.vertex(1), second_triangle.vertex(2)};
+    std::array<Point3, 2> first_other;
+    std::array<Point3, 2> second_other;
+    int first_count = 0;
+    int second_count = 0;
+    for (const Point3& point : first) {
+        if (point != trace.shared_point && first_count < 2) {
+            first_other[static_cast<std::size_t>(first_count++)] = point;
+        }
+    }
+    for (const Point3& point : second) {
+        if (point != trace.shared_point && second_count < 2) {
+            second_other[static_cast<std::size_t>(second_count++)] = point;
+        }
+    }
+
+    bool diagnostic_intersects = false;
+    if (first_count == 2 && second_count == 2) {
+        if (diagnostic_interior_segment_intersects(
+                trace.shared_point, first_other[0], second_triangle)) {
+            trace.kind = TriangleIntersectionKind::SharedVertexInteriorSegmentT1_0;
+            diagnostic_intersects = true;
+        } else if (diagnostic_interior_segment_intersects(
+                       trace.shared_point, first_other[1], second_triangle)) {
+            trace.kind = TriangleIntersectionKind::SharedVertexInteriorSegmentT1_1;
+            diagnostic_intersects = true;
+        } else if (diagnostic_interior_segment_intersects(
+                       trace.shared_point, second_other[0], first_triangle)) {
+            trace.kind = TriangleIntersectionKind::SharedVertexInteriorSegmentT2_0;
+            diagnostic_intersects = true;
+        } else if (diagnostic_interior_segment_intersects(
+                       trace.shared_point, second_other[1], first_triangle)) {
+            trace.kind = TriangleIntersectionKind::SharedVertexInteriorSegmentT2_1;
+            diagnostic_intersects = true;
+        }
+    }
+    if (trace_out != nullptr) {
+        *trace_out = trace;
+    }
+    return diagnostic_intersects;
 }
 
 } // namespace vdc::geometry

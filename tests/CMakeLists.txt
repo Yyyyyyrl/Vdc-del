@@ -40,6 +40,12 @@ vdc_configure_target(vdc-test-cycle-topology)
 add_test(NAME unit.cycle_topology COMMAND vdc-test-cycle-topology)
 set_tests_properties(unit.cycle_topology PROPERTIES LABELS unit)
 
+add_executable(vdc-test-cycle-resolution-types unit/test_cycle_resolution_types.cpp)
+target_link_libraries(vdc-test-cycle-resolution-types PRIVATE vdc_pipeline Catch2::Catch2WithMain)
+vdc_configure_target(vdc-test-cycle-resolution-types)
+add_test(NAME unit.cycle_resolution_types COMMAND vdc-test-cycle-resolution-types)
+set_tests_properties(unit.cycle_resolution_types PROPERTIES LABELS unit)
+
 if(TARGET vdc_legacy_pipeline)
   add_executable(vdc-test-delaunay-builder unit/test_delaunay_builder.cpp)
   target_link_libraries(vdc-test-delaunay-builder PRIVATE vdc_legacy_pipeline Catch2::Catch2WithMain)
@@ -52,6 +58,12 @@ if(TARGET vdc_legacy_pipeline)
   vdc_configure_target(vdc-test-legacy-grid)
   add_test(NAME unit.legacy_grid COMMAND vdc-test-legacy-grid)
   set_tests_properties(unit.legacy_grid PROPERTIES LABELS unit)
+
+  add_executable(vdc-test-cycle-positioning-api unit/test_cycle_positioning_api.cpp)
+  target_link_libraries(vdc-test-cycle-positioning-api PRIVATE vdc_legacy_pipeline Catch2::Catch2WithMain)
+  vdc_configure_target(vdc-test-cycle-positioning-api)
+  add_test(NAME unit.cycle_positioning_api COMMAND vdc-test-cycle-positioning-api)
+  set_tests_properties(unit.cycle_positioning_api PROPERTIES LABELS unit)
 endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -77,6 +89,22 @@ if(TARGET vdc-del)
   )
   set_tests_properties(
     integration.cycle_topology_parity
+    PROPERTIES
+      LABELS "integration;characterization"
+      TIMEOUT 300
+  )
+
+  add_test(
+    NAME integration.isovertex_pass_parity
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/support/check_isovertex_snapshot.py
+      --binary $<TARGET_FILE:vdc-del>
+      --fixture-dir ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
+      --golden ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/isovertex_resolution/legacy_hashes.json
+  )
+  set_tests_properties(
+    integration.isovertex_pass_parity
     PROPERTIES
       LABELS "integration;characterization"
       TIMEOUT 300

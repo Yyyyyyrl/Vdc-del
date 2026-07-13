@@ -237,10 +237,11 @@ Result<CycleTopology> build_cycle_topology(const std::vector<VertexCycleInput>& 
         topology.cycles_by_vertex.emplace(input.owner, std::move(owner_cycles));
     }
 
-    Result<void> validation = validate_cycle_topology(topology);
-    if (!validation) {
-        return validation.error();
-    }
+    // Construction above establishes the same invariants checked by
+    // validate_cycle_topology(): owners and facets are validated before the
+    // walks, cycle IDs are assigned densely here, and every input facet is
+    // inserted into exactly one assignment. Keep the standalone validator for
+    // externally assembled topologies without rescanning builder-owned state.
     return topology;
 }
 

@@ -1,0 +1,398 @@
+{
+  "aneurysm_move_cap_relax": {
+    "cycles": 525,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 4,
+      "move_cap_clamped_radius": 1,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 4,
+      "sep_dir_attempted": 4,
+      "sep_dir_found_original": 4,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 2,
+      "self_intersection_detected": 0,
+      "self_intersection_resolved": 0,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 521,
+      "strat_geometric_separation": 0
+    },
+    "mesh_sha256": "46e042d689b5f38a8c0258ef3a803950c0a86b054eb0a99fa5284a65bddcded9",
+    "owners": 523,
+    "positioning_plans": 4,
+    "snapshots": {
+      "final": "ac74bd60976206011d29b659ab93a094b02587258d9727bb08c588c21c333654",
+      "positioning": "18284efc6370b8fa90feb72d9c3bfa2ad62e7751b1edc29e10588e66d8942704",
+      "stage2-pass-1-foldover": "50299e15230906b40a06d11367cba2d9b58bd1919b45f904698eb9bd84d1bbe2",
+      "stage2-pass-1-multicycle": "a6bcee19a5c81f2b0ed4a05942efe25f23a6fd103c4a4e4251e085a5db4e4d0d"
+    }
+  },
+  "frog_foldover_disabled": {
+    "cycles": 7036,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 188,
+      "move_cap_clamped_radius": 25,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 568,
+      "sep_dir_attempted": 568,
+      "sep_dir_found_original": 568,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 280,
+      "self_intersection_detected": 0,
+      "self_intersection_resolved": 0,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 6468,
+      "strat_geometric_separation": 0
+    },
+    "mesh_sha256": "63fd347e2a7b12905020eb43d793893beb7a91808cada5df654d00309c4f21ec",
+    "owners": 6748,
+    "positioning_plans": 568,
+    "snapshots": {
+      "final": "27c59dc39b2e4ac3439cf11dcbed353ebe6acd0ab423e5e3e11440e09e4ece71",
+      "positioning": "c7f082c89c94ff23a6ebd6f74ba0fbdef88e72d0759be103831c026598b36a7c",
+      "stage2-pass-1-foldover": "a20dedce9cd0b712535c73efcda62cae9eba3d24f9bfa124e386abbea9f6674f",
+      "stage2-pass-1-multicycle": "03a05ee3a1fc856fca9572bc559316c91df8f93c9c6f425dfb069735f391cb6d"
+    }
+  },
+  "frog_foldover_enabled": {
+    "cycles": 7036,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 188,
+      "move_cap_clamped_radius": 25,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 568,
+      "sep_dir_attempted": 568,
+      "sep_dir_found_original": 568,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 280,
+      "self_intersection_detected": 1,
+      "self_intersection_resolved": 1,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 6468,
+      "strat_geometric_separation": 1
+    },
+    "mesh_sha256": "dd1e3adb4cdf10259ea7bcce57473b91ccef3f6e416ccbcd35fc8dce9502dbb2",
+    "owners": 6748,
+    "positioning_plans": 568,
+    "snapshots": {
+      "final": "d30213ee25410faef66d193946e3d17201da5e7b9afaf6e019e49d64e7d4736d",
+      "positioning": "189c4260aa37da002f90a5577f27e4080536178a84b683760eaedb6270de3725",
+      "stage2-pass-1-foldover": "fcca77c2b40df892331933db25fee50ceeb6511822951b3ca31c1216c5311784",
+      "stage2-pass-1-multicycle": "878af4aafd24d2f28d80e7ce3479f7c9f86fd13ac01ea5f2997f816dc9ff44af",
+      "stage2-pass-2-foldover": "92112ae3e4b33ca65b80ac0f482e35acfadc5cbc07fb9d30683f7c9f38c37095",
+      "stage2-pass-2-multicycle": "377b9d8970f814491cb4ece37676ac65ca1c35b5cea75922f6785af86fdd2ba2"
+    }
+  },
+  "frog_resolution": {
+    "cycles": 8119,
+    "decision_counts": {
+      "crossover_found": 4,
+      "move_cap_bound_finite": 260,
+      "move_cap_clamped_radius": 42,
+      "orientation_gate_moved_to_site": 0,
+      "placement:crossover-site": 4,
+      "placement:separation-direction": 773,
+      "placement:site-fallback": 2,
+      "sep_dir_attempted": 775,
+      "sep_dir_found_original": 771,
+      "sep_dir_found_simplified": 2,
+      "simplify_attempted": 2
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 384,
+      "self_intersection_detected": 1,
+      "self_intersection_resolved": 1,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 7340,
+      "strat_geometric_separation": 1
+    },
+    "mesh_sha256": "6e81a3be75d75778dfce369fe1e6194df1c4034442212f77c73f7b32870295bd",
+    "owners": 7724,
+    "positioning_plans": 779,
+    "snapshots": {
+      "final": "ecb4c2b2ec220c6b8dd5c5d45588b873c3a9b4cc728d77206ba3a052751be689",
+      "positioning": "86c04ce7694e5e0e3b46df155f7d521d4df044eec20225661bea38b835b314c7",
+      "stage2-pass-1-foldover": "34c7453e420591fba52db65215b8657bd49446ef6c19496006e7cb1e3cb69942",
+      "stage2-pass-1-multicycle": "70465d1e9605e21e110c3a5916fa02e867c73254831665049db86c567216129e",
+      "stage2-pass-2-foldover": "6a60ab81f8bdfbebcbd2c4285bc6de27dc3e71ff6388a054694ccb2846e54070",
+      "stage2-pass-2-multicycle": "1b2985fdf672d36a81e7275d61b51245e1280c2a1f0363062566f49b280f393a"
+    }
+  },
+  "no_cap_foldover_sep": {
+    "cycles": 373,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 0,
+      "move_cap_clamped_radius": 0,
+      "orientation_gate_moved_to_site": 1,
+      "placement:separation-direction": 112,
+      "sep_dir_attempted": 112,
+      "sep_dir_found_original": 112,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": true,
+      "multi_cycle": 53,
+      "self_intersection_detected": 9,
+      "self_intersection_resolved": 3,
+      "self_intersection_unresolved": 6,
+      "single_cycle": 261,
+      "strat_geometric_separation": 3
+    },
+    "mesh_sha256": "213fa8955fd8bde83b90e6d59396fdc9f43dc0be150dc83e8f18d4f6056bbf84",
+    "owners": 314,
+    "positioning_plans": 112,
+    "snapshots": {
+      "final": "abb15f54ddbe5b1216e98ecd61b8dbfec11f3de8bba0d019be518e5622fc4eb9",
+      "positioning": "c7830724616e99718b0183d4cdb667d8c3b121978114c63be65f9734d6cc621c",
+      "stage2-pass-1-foldover": "e3229f4679eedf2a5c9dc5fbd4e16d931719a9e91d9ef8575255f7b90667ef26",
+      "stage2-pass-1-multicycle": "c0c53d356b5987ce29a76ac8ced4b72fff6478352e5def27f5979e14f3046928",
+      "stage2-pass-2-foldover": "ec59d54e30450e04f02356b688313771fb524d9774809c93cd9df68693c66f98",
+      "stage2-pass-2-multicycle": "9778bc23174d3f1c37f9d584a94c573b02cb490f881f4804c6e8c76bb2d22b61"
+    }
+  },
+  "relax_foldover_sep": {
+    "cycles": 373,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 112,
+      "move_cap_clamped_radius": 112,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 112,
+      "sep_dir_attempted": 112,
+      "sep_dir_found_original": 112,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 53,
+      "self_intersection_detected": 0,
+      "self_intersection_resolved": 0,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 261,
+      "strat_geometric_separation": 0
+    },
+    "mesh_sha256": "a1b9a155481fe7fd1eb90fe901ca4480237f77f0f7bd9e3d618d9d7d000bd874",
+    "owners": 314,
+    "positioning_plans": 112,
+    "snapshots": {
+      "final": "302242c77093f77ab0d757919156b020c54d0d8478238bd63e5cbfcf80df2579",
+      "positioning": "eb989e3c1cb25d59f3d8d2e2f28ea1d28043a092ad3f7e1e7dd51ccbdea51742",
+      "stage2-pass-1-foldover": "381f85593d3a829435e2f6445c38b8a7a6bab46412776ce1f9837df38edcab1f",
+      "stage2-pass-1-multicycle": "c69cd9784c5ff4af0a5e9ac74cdf2b51036f751b30834719a3bfcd72d5814299"
+    }
+  },
+  "saddle_default_strict": {
+    "cycles": 86,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 0,
+      "move_cap_clamped_radius": 0,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 4,
+      "sep_dir_attempted": 4,
+      "sep_dir_found_original": 4,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 2,
+      "self_intersection_detected": 0,
+      "self_intersection_resolved": 0,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 82,
+      "strat_geometric_separation": 0
+    },
+    "mesh_sha256": "e798ab5e4007eb8d991bbef735f5721e0b7d3512bbf3c37b66ce3407ab171321",
+    "owners": 84,
+    "positioning_plans": 4,
+    "snapshots": {
+      "final": "099ac3634f0b6e6d3bc8b3c82f01896dc69bcc8fe0ad565dd0e0dfb60eb2ea8d",
+      "positioning": "224a5857e0c6f72e12a3ac8a494fac162f2539b6861f7c03d808adbc14077a4e",
+      "stage2-pass-1-foldover": "a772a28875d207af6ab080fbf0a04bd5553a5b6bc075986fcda5193777d55e27",
+      "stage2-pass-1-multicycle": "49f50671a82c048d58d2311e6bf4bd9dcbb4302433e31e8a1edb2634b64c36bd"
+    }
+  },
+  "saddle_explicit_strict": {
+    "cycles": 86,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 0,
+      "move_cap_clamped_radius": 0,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 4,
+      "sep_dir_attempted": 4,
+      "sep_dir_found_original": 4,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 2,
+      "self_intersection_detected": 0,
+      "self_intersection_resolved": 0,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 82,
+      "strat_geometric_separation": 0
+    },
+    "mesh_sha256": "e798ab5e4007eb8d991bbef735f5721e0b7d3512bbf3c37b66ce3407ab171321",
+    "owners": 84,
+    "positioning_plans": 4,
+    "snapshots": {
+      "final": "099ac3634f0b6e6d3bc8b3c82f01896dc69bcc8fe0ad565dd0e0dfb60eb2ea8d",
+      "positioning": "224a5857e0c6f72e12a3ac8a494fac162f2539b6861f7c03d808adbc14077a4e",
+      "stage2-pass-1-foldover": "a772a28875d207af6ab080fbf0a04bd5553a5b6bc075986fcda5193777d55e27",
+      "stage2-pass-1-multicycle": "49f50671a82c048d58d2311e6bf4bd9dcbb4302433e31e8a1edb2634b64c36bd"
+    }
+  },
+  "saddle_forced_site": {
+    "cycles": 86,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 0,
+      "move_cap_clamped_radius": 0,
+      "orientation_gate_moved_to_site": 0,
+      "placement:forced-site": 4,
+      "sep_dir_attempted": 0,
+      "sep_dir_found_original": 0,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 2,
+      "self_intersection_detected": 0,
+      "self_intersection_resolved": 0,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 82,
+      "strat_geometric_separation": 0
+    },
+    "mesh_sha256": "e6a174270e3500c068f6f9f4015104c163145a233d1d7a95952ab9d569008584",
+    "owners": 84,
+    "positioning_plans": 4,
+    "snapshots": {
+      "final": "253a591faab160f19a64bd022adb4fe7c05a1dc6a93d3e9a0aeb474d4075f14e",
+      "positioning": "e317346603aa2f7ab11aac463006a2e2c644772d5a4b3cda36f0dfe819918be7"
+    }
+  },
+  "strict_foldover_reflection": {
+    "cycles": 373,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 35,
+      "move_cap_clamped_radius": 34,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 112,
+      "sep_dir_attempted": 112,
+      "sep_dir_found_original": 112,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 53,
+      "self_intersection_detected": 4,
+      "self_intersection_resolved": 4,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 261,
+      "strat_geometric_separation": 4
+    },
+    "mesh_sha256": "50caac9ca80eedc76ee879d660e3baff4e95ef944e23913402b3a07c77bd4e6b",
+    "owners": 314,
+    "positioning_plans": 112,
+    "snapshots": {
+      "final": "a5bf1e0cf53db659b511691ab5a85777fccf80eea16268d30f7778494799d03d",
+      "positioning": "b4b982ed0ec746baff52331557d85b1ef67343b7928c0227938364947c339ce8",
+      "stage2-pass-1-foldover": "5fca8c149fa36d3fc725221a5d2f69563dce76c398c782b80d86a96616e5a753",
+      "stage2-pass-1-multicycle": "a4fe36d6feb0bc825f4fc66c9daaa39cc04c163b38aa077f0083c7d1f5b1544c",
+      "stage2-pass-2-foldover": "b6e32afd2c72e5179d8825129c44238f91f1f501d91d8c32ee745e023fc25e64",
+      "stage2-pass-2-multicycle": "a1fa1c59c8996a8b0088c0b5bde702ce194a89bfbaf4c131e797f2b3374b636c",
+      "stage2-pass-3-foldover": "e7cb410513b2667cb09b12864c20a8e888646b527c5e1d43eeb2b9eaa1ad7f05",
+      "stage2-pass-3-multicycle": "9a4f74943346509b34ac3e9aee098ea160a52d192e5a05fff8e242aea7d64ddb"
+    }
+  },
+  "strict_foldover_sep": {
+    "cycles": 373,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 35,
+      "move_cap_clamped_radius": 34,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 112,
+      "sep_dir_attempted": 112,
+      "sep_dir_found_original": 112,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": true,
+      "multi_cycle": 53,
+      "self_intersection_detected": 4,
+      "self_intersection_resolved": 2,
+      "self_intersection_unresolved": 2,
+      "single_cycle": 261,
+      "strat_geometric_separation": 2
+    },
+    "mesh_sha256": "1cd83cc575d1b39e6d0eb6871f4c4a9e01c5fe30b3a2d945ba6e57c8cc2ae486",
+    "owners": 314,
+    "positioning_plans": 112,
+    "snapshots": {
+      "final": "e6921d6ba5646091a24a4f6ae164ce2aa7ec41d3bd8a2aac904222b59b59c43e",
+      "positioning": "e8797230400cce5750a10ecba72af4b3a811154ee5b32b59ae3f2583a9014870",
+      "stage2-pass-1-foldover": "3e9aefee596bf602b53aaf086b66697ebabb70ef9f20cdd04492aa0a7f1a7600",
+      "stage2-pass-1-multicycle": "32a0e1de9a0dd4f157983678362a4882d81faff31ac159534b4302ac199c4202",
+      "stage2-pass-2-foldover": "821d0db1f3d3628f8f5466a38409e66f99ec4f2558fa7f92517b07cb139d9b15",
+      "stage2-pass-2-multicycle": "a1b6f0c939ae1e2967d8a02003e03fcb80f3d5be3514904bc168d9a5185eb7d1"
+    }
+  },
+  "strict_no_foldover": {
+    "cycles": 373,
+    "decision_counts": {
+      "crossover_found": 0,
+      "move_cap_bound_finite": 35,
+      "move_cap_clamped_radius": 34,
+      "orientation_gate_moved_to_site": 0,
+      "placement:separation-direction": 112,
+      "sep_dir_attempted": 112,
+      "sep_dir_found_original": 112,
+      "sep_dir_found_simplified": 0,
+      "simplify_attempted": 0
+    },
+    "final_statistics": {
+      "had_unresolved": false,
+      "multi_cycle": 53,
+      "self_intersection_detected": 0,
+      "self_intersection_resolved": 0,
+      "self_intersection_unresolved": 0,
+      "single_cycle": 261,
+      "strat_geometric_separation": 0
+    },
+    "mesh_sha256": "52cb5f06d4c80e37abde8455c328e2c8e2e9b1acc7c1bc066b70d26758363dfb",
+    "owners": 314,
+    "positioning_plans": 112,
+    "snapshots": {
+      "final": "7c8986973fb7c0d817bd9a612dab2e1c32721af9dc0460573c1fd5fe89981399",
+      "positioning": "9496a255a45ba8c4a6be0f935dd6e540f97067ad2c0a7c79c0094884139372a9",
+      "stage2-pass-1-foldover": "adcc2282f432c8c82ff2f990548bb1767d56d0046209760ba48810e5f0c35436",
+      "stage2-pass-1-multicycle": "0d039cea7686852e873b567b6d58f2fb1392f997105842a933f4726697bb99c1"
+    }
+  }
+}

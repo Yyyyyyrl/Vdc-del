@@ -10,6 +10,7 @@
 #define VDC_DEL_CYCLES_H
 
 #include "core/vdc_type.h"
+#include "cycles/cycle_resolution_types.h"
 #include "cycles/cycle_topology.h"
 #include "processing/vdc_grid.h"
 #include <vector>
@@ -127,30 +128,11 @@ struct FacetMatchingData {
 // Self-Intersection Resolution Types
 // ============================================================================
 
-/**
- * @brief Outcome status of self-intersection resolution.
- */
-enum class ResolutionStatus {
-    NOT_NEEDED,       ///< No self-intersection detected
-    RESOLVED,         ///< Successfully resolved self-intersection
-    UNRESOLVED        ///< Could not resolve self-intersection
-};
-
-/**
- * @brief Strategy used to resolve self-intersection.
- */
-enum class ResolutionStrategy {
-    NONE,                  ///< No strategy applied
-    GEOMETRIC_SEPARATION,  ///< Bisecting plane / reflection separation tests
-};
-
-/**
- * @brief Result of a self-intersection resolution attempt.
- */
-struct ResolutionResult {
-    ResolutionStatus status = ResolutionStatus::NOT_NEEDED;    ///< Resolution outcome
-    ResolutionStrategy strategy = ResolutionStrategy::NONE;    ///< Strategy that succeeded
-};
+// Transitional global aliases for the legacy pipeline. New code uses
+// vdc::cycles directly.
+using ResolutionStatus = vdc::cycles::ResolutionStatus;
+using ResolutionStrategy = vdc::cycles::ResolutionStrategy;
+using ResolutionResult = vdc::cycles::ResolutionResult;
 
 /**
  * @brief Stores matching method state for a Delaunay edge, used in cycle modification.
@@ -203,43 +185,13 @@ vdc::Result<void> verify_legacy_cycle_topology_parity(
 // Statistics Tracking
 // ============================================================================
 
-/**
- * @brief Statistics collected during isovertex computation.
- *
- * Tracks counts of single/multi-cycle vertices and self-intersection
- * resolution outcomes for reporting.
- */
-struct IsovertexComputationStats {
-    int single_cycle_count = 0;              ///< Number of single-cycle vertices
-    int multi_cycle_count = 0;               ///< Number of multi-cycle vertices
-    int self_intersection_detected = 0;      ///< Total self-intersections detected
-    int self_intersection_resolved = 0;      ///< Successfully resolved
-    int self_intersection_unresolved = 0;    ///< Unresolved self-intersections
-    bool had_unresolved = false;             ///< Whether any case remained unresolved
-
-    // Per-strategy counts
-    int64_t strat_geometric_separation = 0;  ///< Uses of GEOMETRIC_SEPARATION strategy
-};
+using IsovertexComputationStats = vdc::cycles::IsovertexComputationStats;
 
 // ============================================================================
 // Core Cycle Functions
 // ============================================================================
 
-/**
- * @brief Options controlling multi-cycle isovertex positioning.
- */
-struct CycleIsovertexOptions {
-    bool position_multi_isov_on_delv = false; ///< Debug only: place all multi-cycle isovertices at the Delaunay vertex.
-    bool multi_isov_trace = false;            ///< Dump multi-cycle isovertex resolution trace (local/ + final/) as OFF/TXT.
-    bool foldover = false;                    ///< Enable deterministic within-cycle fan foldover resolution (integrated into Stage 2 stabilization).
-    bool use_sep_dir = false;                 ///< Use separation-direction-based resolution instead of reflection candidates.
-    bool move_cap = true;                     ///< Enable deterministic move-cap for multi-cycle Stage 1 projection (acute-dihedral opposite-face constraint).
-    bool move_cap_strict = false;             ///< If true, enable strict tet-preservation gating for move-cap/orientation checks.
-    std::string multi_isov_trace_dir;         ///< Output directory for -multi_isov_trace (empty disables dumps).
-    int sep_split = 0;                        ///< Number of cube splits per axis (K splits -> factor K+1 for effective cell size).
-    int supersample_r = 1;                    ///< Supersample factor (R -> effective cell size divided by R).
-    double site_sep_dist = 0.0;               ///< -max_sep site separation in grid units; > 0 overrides the subgrid-based projection radius.
-};
+using CycleIsovertexOptions = vdc::cycles::CycleIsovertexOptions;
 
 /**
  * @brief Compute cycles of isosurface facets around each active vertex.
@@ -263,14 +215,14 @@ vdc::Result<vdc::cycles::CycleTopology> compute_facet_cycles(
  * @param dt The Delaunay triangulation (must have cycles computed).
  * @param grid The scalar field grid.
  * @param isovalue The isovalue threshold.
- * @param position_on_isov If true, Delaunay sites are on isosurface samples.
+ * @param topology Explicit owner-local cycle topology.
  * @param options Controls multi-cycle isovertex positioning behavior.
  */
-void compute_cycle_isovertices(
+vdc::Result<vdc::cycles::CycleResolutionResult> compute_cycle_isovertices(
     Delaunay& dt,
     const vdc::ScalarGrid& grid,
+    const vdc::cycles::CycleTopology& topology,
     float isovalue,
-    bool position_on_isov,
     const CycleIsovertexOptions& options
 );
 
@@ -290,31 +242,6 @@ int find_cycle_containing_facet(
     Vertex_handle v_handle,
     int cell_index,
     int facet_index
-);
-
-/**
- * @brief Compute a direction that separates cycle facets.
- *
- * For each facet in the cycle, computes the unit outward normal pointing toward
- * the positive cell. Uses CGAL's Min_sphere to find the smallest enclosing sphere
- * of these normals. The center gives the separation direction.
- *
- * @param v0 The vertex around which the cycle is centered.
- * @param cycle_facets The facets in the cycle as (cell_index, facet_index) pairs.
- * @param cell_by_index Lookup table for Cell_handle by index.
- * @param dt The Delaunay triangulation.
- * @param cycle_index Cycle index (only used for trace/debug dumps).
- * @param[out] separation_direction The computed separation direction (unit vector).
- * @return true if a valid separation direction was found, false otherwise.
- */
-bool compute_cycle_separating_direction(
-    Vertex_handle v0,
-    const std::vector<std::pair<int, int>>& cycle_facets,
-    const std::vector<Cell_handle>& cell_by_index,
-    const Delaunay& dt,
-    int cycle_index,
-    float separation_direction[3],
-    const std::string& trace_suffix = ""
 );
 
 #endif // VDC_DEL_CYCLES_H

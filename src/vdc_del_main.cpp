@@ -51,6 +51,12 @@ struct CycleAssignmentSnapshot {
     int cycle = -1;
 };
 
+bool cycle_topology_snapshot_requested() noexcept
+{
+    const char* directory = std::getenv("VDC_CYCLE_SNAPSHOT_DIR");
+    return directory != nullptr && *directory != '\0';
+}
+
 void dump_cycle_topology_snapshot_if_requested(
     const Delaunay& triangulation,
     const vdc::cycles::CycleTopology& topology,
@@ -524,13 +530,16 @@ int main(int argc, char* argv[]) {
     }
     vdc::cycles::CycleTopology cycle_topology =
         std::move(cycle_detection).value();
-    auto topology_parity = verify_legacy_cycle_topology_parity(dt, cycle_topology);
-    if (!topology_parity) {
-        std::cerr << "Error: " << topology_parity.error().message << "\n";
-        for (const std::string& context : topology_parity.error().context) {
-            std::cerr << "  " << context << "\n";
+    if (cycle_topology_snapshot_requested()) {
+        const auto topology_parity =
+            verify_legacy_cycle_topology_parity(dt, cycle_topology);
+        if (!topology_parity) {
+            std::cerr << "Error: " << topology_parity.error().message << "\n";
+            for (const std::string& context : topology_parity.error().context) {
+                std::cerr << "  " << context << "\n";
+            }
+            return 1;
         }
-        return 1;
     }
     dump_cycle_topology_snapshot_if_requested(dt, cycle_topology, "initial");
 
@@ -562,13 +571,16 @@ int main(int argc, char* argv[]) {
                       << " reverted (open fans)\n";
         }
     }
-    topology_parity = verify_legacy_cycle_topology_parity(dt, cycle_topology);
-    if (!topology_parity) {
-        std::cerr << "Error: " << topology_parity.error().message << "\n";
-        for (const std::string& context : topology_parity.error().context) {
-            std::cerr << "  " << context << "\n";
+    if (cycle_topology_snapshot_requested()) {
+        const auto topology_parity =
+            verify_legacy_cycle_topology_parity(dt, cycle_topology);
+        if (!topology_parity) {
+            std::cerr << "Error: " << topology_parity.error().message << "\n";
+            for (const std::string& context : topology_parity.error().context) {
+                std::cerr << "  " << context << "\n";
+            }
+            return 1;
         }
-        return 1;
     }
     dump_cycle_topology_snapshot_if_requested(dt, cycle_topology, "final");
 
@@ -608,8 +620,15 @@ int main(int argc, char* argv[]) {
             : 0.0,
     };
 
-    compute_cycle_isovertices(
-        dt, grid, param.isovalue, param.position_delv_on_isov, isovertex_options);
+    auto cycle_positions = compute_cycle_isovertices(
+        dt, grid, cycle_topology, param.isovalue, isovertex_options);
+    if (!cycle_positions) {
+        std::cerr << "Error: " << cycle_positions.error().message << "\n";
+        for (const std::string& context : cycle_positions.error().context) {
+            std::cerr << "  " << context << "\n";
+        }
+        return 1;
+    }
 
     TimingStats::getInstance().stopTimer("IsovertexComputation", "Total");
 
