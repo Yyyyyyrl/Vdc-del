@@ -1,0 +1,47 @@
+include(FetchContent)
+
+FetchContent_Declare(
+  Catch2
+  GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+  GIT_TAG v3.8.1
+  GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(Catch2)
+
+add_executable(vdc-test-smoke unit/test_smoke.cpp)
+target_link_libraries(vdc-test-smoke PRIVATE Catch2::Catch2WithMain)
+add_test(NAME unit.smoke COMMAND vdc-test-smoke)
+set_tests_properties(unit.smoke PROPERTIES LABELS unit)
+
+add_executable(vdc-test-triangle-intersection test_triangle_intersection.cpp)
+target_link_libraries(vdc-test-triangle-intersection PRIVATE CGAL::CGAL)
+add_test(NAME unit.triangle_intersection COMMAND vdc-test-triangle-intersection)
+set_tests_properties(unit.triangle_intersection PROPERTIES LABELS unit)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+add_test(
+  NAME unit.meshdist_calibration
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_meshdist.py
+    --binary $<TARGET_FILE:vdc-meshdist>
+)
+set_tests_properties(unit.meshdist_calibration PROPERTIES LABELS unit)
+
+add_test(
+  NAME characterization.generated
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/scripts/run_regression.py
+    characterize
+    --binary $<TARGET_FILE:vdc-del>
+    --fixture-dir ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
+    --output-dir ${CMAKE_CURRENT_BINARY_DIR}/characterization
+)
+set_tests_properties(
+  characterization.generated
+  PROPERTIES
+    LABELS characterization
+    TIMEOUT 300
+)

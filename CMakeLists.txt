@@ -5,6 +5,8 @@ project(VDC-DEL
     LANGUAGES CXX
 )
 
+include(CTest)
+
 # ─── Compiler settings ────────────────────────────────────────────────────────
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -119,3 +121,7 @@ message(STATUS "  mkdir build && cd build")
 message(STATUS "  cmake ..")
 message(STATUS "  make")
 message(STATUS "  ./vdc-del [your options]")
+
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()

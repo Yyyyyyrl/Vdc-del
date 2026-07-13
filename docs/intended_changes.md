@@ -1,0 +1,21 @@
+# Intended Behavior Changes
+
+Every behavioral deviation from the frozen `c238c54` baseline must be registered here before the
+package that introduces it. A package gate fails when the regression driver observes a deviation
+that is not covered by this table.
+
+| ID | Package | Intended change | Affected characterization cells | Comparison policy |
+|---|---:|---|---|---|
+| IC-001 | 3/8 | Apply supported nonzero NRRD origins once when converting the completed mesh to physical coordinates. | `nonuniform_origin_float` | Topology/invariants equal; translated bounds expected. |
+| IC-002 | 8 | Reject non-finite scalar samples and invalid explicit spacing instead of continuing with misclassified samples. | Invalid-NRRD catalogue | Exit becomes 1 with a structured error. |
+| IC-003 | 8 | Use atomic OFF/PLY replacement and leave no partial output after a write failure. | Writer failure cases | Exit remains 1; partial file must be absent. |
+| IC-004 | 9 | Strictly reject numeric tokens with trailing garbage and option values that are missing or out of range. | CLI numeric/error catalogue | Exit becomes 1 with option-specific text. |
+| IC-005 | 9 | Accept positional isovalue zero and negative numeric tokens; support `--` as the option terminator. | CLI `zero`, `negative`, `double-dash` | Previously rejected negative cells become successful. |
+| IC-006 | 9 | Add `-h`/`--help`, correct the strict move-cap default in help, and warn on output extension/format disagreement. | Help/output-format catalogue | Golden text changes only. |
+| IC-007 | 9 | Reject `-pair_decider -no_modcyc`, reversed output bounds, and invalid separation combinations. | CLI conflict catalogue | Exit becomes 1 with validation context. |
+| IC-008 | 5 | Deterministically merge equal sites with compatible metadata, prefer real sites over dummy sites, and reject conflicting real sites. | Duplicate-site fixtures | Registered ordering/diagnostic changes; invariant equality required. |
+| IC-009 | 6/8 | Promote incomplete or invalid cycle topology and missing facet/isovertex mappings from partial output to fatal errors. | Multi-cycle/incomplete topology fixtures | Exit becomes 1 and no mesh is written. |
+| IC-010 | 8 | Report collapsed triangles as quality diagnostics while preserving mesh generation. | Degenerate-output fixtures | Mesh remains allowed; diagnostic count may increase. |
+
+The extraction isovalue remains cast to `float` before scalar classification. A true-double
+classification change is explicitly deferred and is not registered by this implementation.
