@@ -8,6 +8,9 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 
+add_library(vdc-test-support INTERFACE)
+target_compile_features(vdc-test-support INTERFACE cxx_std_17)
+
 add_executable(vdc-test-smoke unit/test_smoke.cpp)
 target_link_libraries(vdc-test-smoke PRIVATE Catch2::Catch2WithMain)
 add_test(NAME unit.smoke COMMAND vdc-test-smoke)
@@ -29,19 +32,21 @@ add_test(
 )
 set_tests_properties(unit.meshdist_calibration PROPERTIES LABELS unit)
 
-add_test(
-  NAME characterization.generated
-  COMMAND
-    ${Python3_EXECUTABLE}
-    ${PROJECT_SOURCE_DIR}/scripts/run_regression.py
-    characterize
-    --binary $<TARGET_FILE:vdc-del>
-    --fixture-dir ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
-    --output-dir ${CMAKE_CURRENT_BINARY_DIR}/characterization
-)
-set_tests_properties(
-  characterization.generated
-  PROPERTIES
-    LABELS characterization
-    TIMEOUT 300
-)
+if(TARGET vdc-del)
+  add_test(
+    NAME characterization.generated
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/scripts/run_regression.py
+      characterize
+      --binary $<TARGET_FILE:vdc-del>
+      --fixture-dir ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
+      --output-dir ${CMAKE_CURRENT_BINARY_DIR}/characterization
+  )
+  set_tests_properties(
+    characterization.generated
+    PROPERTIES
+      LABELS characterization
+      TIMEOUT 300
+  )
+endif()

@@ -1,75 +1,45 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.20)
+
+if(POLICY CMP0167)
+  cmake_policy(SET CMP0167 NEW)
+endif()
+if(POLICY CMP0144)
+  cmake_policy(SET CMP0144 NEW)
+endif()
+
 project(VDC-DEL
-    VERSION 1.0
-    DESCRIPTION "Delaunay-based dual contouring for isosurface extraction"
-    LANGUAGES CXX
+  VERSION 1.0
+  DESCRIPTION "Delaunay-based dual contouring for isosurface extraction"
+  LANGUAGES CXX
 )
 
 include(CTest)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-# ─── Compiler settings ────────────────────────────────────────────────────────
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-if(NOT CMAKE_BUILD_TYPE)
-  set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
-endif()
-# Backfill optimization flags when CMake leaves them empty (seen on macOS/AppleClang with CMake 4.1).
-if(CMAKE_CXX_FLAGS_RELEASE STREQUAL "")
-  set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
-endif()
-if(CMAKE_CXX_FLAGS_RELWITHDEBINFO STREQUAL "")
-  set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g -DNDEBUG")
-endif()
-if(CMAKE_CXX_FLAGS_MINSIZEREL STREQUAL "")
-  set(CMAKE_CXX_FLAGS_MINSIZEREL "-Os -DNDEBUG")
-endif()
-if(CMAKE_CXX_FLAGS_DEBUG STREQUAL "")
-  set(CMAKE_CXX_FLAGS_DEBUG "-g")
-endif()
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# ─── Find dependencies ────────────────────────────────────────────────────────
+option(VDC_BUILD_EXTRACTOR "Build the Teem-backed vdc-del executable" ON)
+option(VDC_ENABLE_WARNINGS "Enable project warning flags" ON)
+option(VDC_ENABLE_WARNINGS_AS_ERRORS "Treat project warnings as errors" OFF)
+option(VDC_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(VDC_BUILD_CGAL_MESHER "Build the experimental CGAL mesher" OFF)
+set(TEEM_ROOT "" CACHE PATH "Optional Teem installation prefix")
+
+include(VdcCompilerOptions)
 find_package(CGAL REQUIRED COMPONENTS Core)
-find_package(ZLIB REQUIRED)
 
-# Teem doesn't ship a CMake config, so try:
-#  1) an optional TEEM_ROOT hint
-#  2) fallback to find_path/find_library
-option(TEEM_ROOT "Root directory of your Teem install" "")
+if(VDC_BUILD_EXTRACTOR)
+  find_package(Teem REQUIRED)
 
-if(TEEM_ROOT)
-  set(TEEM_INCLUDE_DIR  "${TEEM_ROOT}/include")
-  set(TEEM_LIBRARY      "${TEEM_ROOT}/lib/libteem${CMAKE_SHARED_LIBRARY_SUFFIX}")
-else()
-  find_path(TEEM_INCLUDE_DIR NAMES teem/ten.h
-            DOC "Where to find teemplate headers (e.g. ten.h)")
-  find_library(TEEM_LIBRARY NAMES teem
-               DOC "Path to libteem")
-endif()
-
-if(NOT TEEM_INCLUDE_DIR OR NOT TEEM_LIBRARY)
-  message(FATAL_ERROR
-    "Could not locate Teem!
-     Please install Teem or set -DTEEM_ROOT=/path/to/teem-prefix")
-endif()
-
-message(STATUS "Found Teem include: ${TEEM_INCLUDE_DIR}")
-message(STATUS "Found Teem lib:     ${TEEM_LIBRARY}")
-
-# ─── Include & link directories ──────────────────────────────────────────────
-include_directories(${TEEM_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/include)
-
-# ─── Core source files ───────────────────────────────────────────────────────
-set(CORE_SOURCES
+  # Transitional target for Packages 2-4. It is deliberately named legacy:
+  # the final vdc_core/vdc_geometry/vdc_pipeline/vdc_io graph is established
+  # only after Teem and CGAL types are removed from the current shared headers.
+  add_library(vdc_legacy_pipeline STATIC
     src/core/vdc_commandline.cpp
     src/core/vdc_utilities.cpp
     src/core/vdc_stats.cpp
     src/core/vdc_timing.cpp
     src/vdc_debug.cpp
-)
-
-# ─── Processing source files ─────────────────────────────────────────────────
-set(PROCESSING_SOURCES
     src/processing/vdc_grid.cpp
     src/processing/vdc_func_delaunay.cpp
     src/processing/vdc_sep_isov.cpp
@@ -78,50 +48,31 @@ set(PROCESSING_SOURCES
     src/processing/vdc_del_cells.cpp
     src/processing/vdc_del_cycles.cpp
     src/processing/vdc_del_triangles.cpp
-)
-
-# ─── I/O source files ────────────────────────────────────────────────────────
-set(IO_SOURCES
     src/vdc_io.cpp
-)
+  )
+  target_include_directories(vdc_legacy_pipeline PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  target_link_libraries(vdc_legacy_pipeline PUBLIC CGAL::CGAL Teem::Teem)
+  vdc_configure_target(vdc_legacy_pipeline)
 
-# ─── Main executable ─────────────────────────────────────────────────────────
-add_executable(vdc-del
-    src/vdc_del_main.cpp
-    ${CORE_SOURCES}
-    ${PROCESSING_SOURCES}
-    ${IO_SOURCES}
-)
+  add_executable(vdc-del src/vdc_del_main.cpp)
+  target_link_libraries(vdc-del PRIVATE vdc_legacy_pipeline)
+  vdc_configure_target(vdc-del)
+endif()
 
-# ─── Link libraries ──────────────────────────────────────────────────────────
-target_link_libraries(vdc-del
-    PRIVATE
-      CGAL::CGAL
-      ZLIB::ZLIB
-      ${TEEM_LIBRARY}
-)
+add_executable(vdc-meshdist src/tools/mesh_distance.cpp)
+target_link_libraries(vdc-meshdist PRIVATE CGAL::CGAL)
+vdc_configure_target(vdc-meshdist)
 
-# ─── Mesh distance tool ──────────────────────────────────────────────────────
-add_executable(vdc-meshdist
-    src/tools/mesh_distance.cpp
-)
-target_link_libraries(vdc-meshdist
-    PRIVATE
-      CGAL::CGAL
-)
-
-# ─── Installation (optional) ─────────────────────────────────────────────────
-install(TARGETS vdc-del
-        RUNTIME DESTINATION bin
-)
-
-# ─── Usage info ──────────────────────────────────────────────────────────────
-message(STATUS "To build:")
-message(STATUS "  mkdir build && cd build")
-message(STATUS "  cmake ..")
-message(STATUS "  make")
-message(STATUS "  ./vdc-del [your options]")
+set(vdc_install_targets vdc-meshdist)
+if(TARGET vdc-del)
+  list(APPEND vdc_install_targets vdc-del)
+endif()
+install(TARGETS ${vdc_install_targets} RUNTIME DESTINATION bin)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)
+endif()
+
+if(VDC_BUILD_CGAL_MESHER)
+  message(FATAL_ERROR "VDC_BUILD_CGAL_MESHER is reserved until the Package 12 integration is complete")
 endif()

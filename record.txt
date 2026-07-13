@@ -1,0 +1,491 @@
+   - Updated A-only acceptance in src/processing/vdc_del_cycles.cpp to keep a reflection if it fully resolves or strictly reduces the number of nontrivial intersecting triangle pairs (same predicate as check_self_intersection()), and keep passes running on partial improvements.
+  - Expanded deterministic reflection candidates:
+      - 2-cycle: now tries reflect_A, reflect_B, reflect_self0, reflect_self1, reflect_self_both, reflect_cross_both.
+      - 3+ cycles: now tries reflect_cycle<i> plus reflect_cycle<i>_from<j> (cross-reflect), all dumped in trace too.
+  - Reran a fresh sweep; current evaluation is in analysis/reposition_multi_isovA_sweep/out/20260112_121026/report.md and analysis/reposition_multi_isovA_sweep/out/20260112_121026/summary.csv (final unresolved is now 1 across 36 runs: the within-cycle foldover at analysis/
+    simple_multi_failures/trace/bonsai/iso50.5_sep2_dist2/final/selfi_v51800_c3_baseline.txt).
+    
+    
+    
+    
+    
+    
+    
+    
+    Reflection Primitive (Used Everywhere)
+
+  - All “reflection candidates” use reflect_through_center(center, p) = (2*center - p) (src/processing/vdc_del_cycles.cpp:2272), where center is the Delaunay site v->point() and p is a cycle’s isovertex position.
+
+  2-Cycle (c2) A-only Candidate Set
+  Implemented in src/processing/vdc_del_cycles.cpp:2795 (this block runs only when -reposition_multi_isovA and num_cycles==2).
+  Let baseline cycle isovertices be (p0, p1) and center be c. We now deterministically evaluate 6 reflection candidates:
+
+  - reflect_B: move cycle1 to the diametric position of cycle0: (p0, 2c - p0) (src/processing/vdc_del_cycles.cpp:2823)
+  - reflect_A: move cycle0 to the diametric position of cycle1: (2c - p1, p1) (src/processing/vdc_del_cycles.cpp:2829)
+  - reflect_self0: flip cycle0 direction around the site: (2c - p0, p1) (src/processing/vdc_del_cycles.cpp:2836)
+  - reflect_self1: flip cycle1 direction around the site: (p0, 2c - p1) (src/processing/vdc_del_cycles.cpp:2842)
+  - reflect_self_both: flip both cycles: (2c - p0, 2c - p1) (src/processing/vdc_del_cycles.cpp:2847)
+  - reflect_cross_both: “swap-diametric” both cycles: (2c - p1, 2c - p0) (src/processing/vdc_del_cycles.cpp:2853)
+    Notes:
+  - These are still only diametric reflections through the Delaunay site; no radii changes, no rotations, no Fibonacci.
+  - You’ll see bisect-plane-after=PASS/FAIL printed for each candidate when tracing (src/processing/vdc_del_cycles.cpp:2871), but that value is now diagnostic only (not an acceptance gate).
+
+  3+ Cycles (c3+) A-only Candidate Set
+  Implemented in src/processing/vdc_del_cycles.cpp:3074 and is only reached for -reposition_multi_isovA with num_cycles>=3 (since c2 returns early).
+  If the pairwise A-only pass doesn’t fully resolve, we now evaluate a deterministic finite set:
+
+  - pairwise_attempt: whatever the pairwise A-pass produced (candidate 0) (src/processing/vdc_del_cycles.cpp:3110)
+
+  - Each candidate is scored by count_self_intersection_pairs(...) (triangle-pair count using the exact same “nontrivial triangle intersection” predicate as check_self_intersection()).
+  - Accept rules:
+      - Resolved if candidate_intersections == 0
+      - Prefer any Resolved candidate; tie-break by smallest move2 (sum of squared displacements of cycle isovertices from baseline).
+
+  Where You See These in -reposition_multi_isovA_trace Dumps
+
+  - The trace dumper writes out OFF/TXT stages for these candidates in dump_reposition_multi_isovA_trace_case() (src/processing/vdc_del_cycles.cpp:1978):
+      - c2: you’ll get *_reflect_A*, *_reflect_B*, *_reflect_self0*, *_reflect_self1*, *_reflect_self_both*, *_reflect_cross_both* (src/processing/vdc_del_cycles.cpp:1996).
+      - c3+: you’ll get *_reflect_cycle<i>* plus *_reflect_cycle<a>_from<b>* (src/processing/vdc_del_cycles.cpp:2029).
+  - Filenames follow selfi_v<vidx>_c<num_cycles>_<stage>_{all,cycleK}.off under .../{local,final}/.
+
+
+
+
+
+
+
+
+
+
+
+
+
+   - Removed multi-radius/rotations and Fibonacci-sphere fallback code paths; multi-cycle resolution is now deterministic bisect-plane + diametric reflections only (src/processing/vdc_del_cycles.cpp:2796, include/processing/
+  vdc_del_cycles.h:140).
+  - Expanded the sweep to 12 datasets × 6 configs (incl. supersample+sep) (analysis/reposition_multi_isovA_sweep/scripts/run_sweep.py:43) and reran it: analysis/reposition_multi_isovA_sweep/out/20260112_152205/report.md:1 (+
+  analysis/reposition_multi_isovA_sweep/out/20260112_152205/summary.csv:1).
+  - Result: final unresolved = 1 / 72 runs, and it’s the same within-cycle foldover: simple_multi_failures_trace/bonsai/iso50.5_sep2_dist2/final/selfi_v51800_c3_baseline.txt:1 (no remaining final between-cycle failures; c3
+  cases resolve except this within-cycle one).
+  - Updated the human-facing rollup report with the new sweep + current status: analysis/reposition_multi_isovA_sweep/REPORT.md:1.
+
+
+
+
+
+
+
+
+
+
+
+This isn’t a “missing final-unresolved vertex” bug — it’s a point-touch case caused by coincident cycle isovertices that ijkmeshinfo -selfI counts but the old check_self_intersection() didn’t.
+
+  - Repro: aneurysm iso=32.7 -sep_split 2 -sep_dist 2 had 32 triangle-pair intersections all at ~(125.459,112.113,155.57).
+  - Root cause: the mesh contained two distinct isosurface vertices at the exact same position:
+      - isovertex 20682 and 20684 both at (125.45882453631732, 112.11261194906145, 155.56982475829238)
+      - they come from the same Delaunay site but different cycles: delv=106725 cycle=0 and delv=106725 cycle=2 (see simple_multi_failures_trace/aneurysm/iso32.700001_sep2_dist2/global_duplicate_isovertex_positions.txt).
+      - there are 8 triangles using 20682 and 4 triangles using 20684, so 4×8 = 32 point-touch intersections (exactly what ijkmeshinfo reports).
+  - Why “final unresolved = 0” before: check_self_intersection() was only checking “nontrivial” intersections and ignored pure shared-point touches, so it didn’t treat coincident cycle isovertices as a failure (src/
+  processing/vdc_del_cycles.cpp:1189).
+  - Fix: I updated check_self_intersection() + count_self_intersection_pairs() to treat coincident cycle isovertices as self-intersection so the A-only deterministic repositioning separates them (src/processing/
+  vdc_del_cycles.cpp:1115, src/processing/vdc_del_cycles.cpp:1189). Now ./tool/ijkmeshinfo -selfI reports no self intersections for this config.
+  - Extra: trace mode now also emits/overwrites global_duplicate_isovertex_positions.txt (src/vdc_del_main.cpp:90), and OFF/PLY output uses higher precision (src/vdc_io.cpp:35).
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ==============================================================
+
+
+
+
+
+
+
+
+
+
+
+
+   • - Checked additional nonzero-selfI cases from exhaustive_results/csv/ by regenerating meshes + tool/ijkmeshinfo -selfI, then tracing involved iso-vertices back to (delv,cycle) via the new trace dumps under
+    analysis/cross_dataset_selfi/.
+  - Result: the “all selfI are shared-vertex foldovers” characteristic is not universal. There are two dominant mechanisms:
+      - (A) Shared-vertex within-star foldovers (single-cycle delv): e.g. silicium iso=125.5 has 4 pairs and all 4 pairs share exactly 1 vertex; all traced foldover centers are delv_cycles=1 (analysis/
+        cross_dataset_selfi/silicium_iso125.5_selfi.txt:1, analysis/cross_dataset_selfi/trace/silicium_iso125.5/isov_9491.txt:1).
+      - (B) Cross-cycle overlap at multi-cycle delv (often disjoint triangles): neghip/engine/lobster are dominated by disjoint triangle intersections (share 0 vertices), and the intersection point is (within ~1e-4)
+        the common position of 2 cycle iso-vertices at the same multi-cycle delv (pos distance 0), so the two cycle-fans intersect geometrically while remaining disconnected topologically:
+          - neghip iso=13.0: 20 pairs, 16 disjoint; delv=14615 has isov=14632(c0) and isov=14633(c1) with identical pos, matching the selfI point (analysis/cross_dataset_selfi/neghip_iso13.0_selfi.txt:1, analysis/
+            cross_dataset_selfi/trace/neghip_iso13.0/isov_14632.txt:1, analysis/cross_dataset_selfi/trace/neghip_iso13.0/isov_14633.txt:1).
+          - engine iso=134.0: 21 pairs, 17 disjoint; delv=53304 has isov=52300(c0) and isov=52301(c1) co-located at the selfI point (analysis/cross_dataset_selfi/engine_iso134.0_selfi.txt:1, analysis/
+            cross_dataset_selfi/trace/engine_iso134.0/isov_52300.txt:1, analysis/cross_dataset_selfi/trace/engine_iso134.0/isov_52301.txt:1).
+          - lobster iso=33.9: 30 pairs, all disjoint; delv=55661 has isov=100240(c0) and isov=100241(c1) co-located at the selfI point, and their cycle stars exactly form the intersecting triangle groups (analysis/
+            cross_dataset_selfi/lobster_iso33.9_selfi.txt:1, analysis/cross_dataset_selfi/trace/lobster_iso33.9/isov_100240.txt:1, analysis/cross_dataset_selfi/trace/lobster_iso33.9/isov_100241.txt:1).
+  - Shared characteristic that does hold across everything I checked: selfI is extremely localized (typically 1–2 points) and involves a tiny submesh (≈8–15 triangles) producing many pairwise intersections (often
+  A×B
+    + B×C patterns).
+  - Implication for deterministic fixes: you’ll need both (1) a single-cycle “within-star foldover” resolver (aneurysm/silicium-type) and (2) a multi-cycle “cross-cycle separation / no-coincident-cycle-positions”
+    resolver (engine/lobster/neghip-type).
+
+
+
+
+
+
+• Given what we saw, the “remaining” self‑I is a local star/fan foldover: a single isovertex p has a fan of triangles (p, a_i, a_{i+1}), and two non-adjacent fan triangles (sharing only p) intersect. In aneurysm
+  these foldover centers are usually single‑cycle (delv_cycles=1), often sitting next to a 2‑cycle neighbor on the shared-edge side of the 3‑triangle motif; in bonsai one foldover center is multi‑cycle (delv=51800)
+  and one is single‑cycle (delv=48785).
+
+  Deterministic, minimal, “in-algorithm” fixes (no mesh post-pass), split by case:
+
+  Single-cycle foldover (delv_cycles=1)
+
+  1. Deterministic fallback position (finite candidates, local acceptance): when check_self_intersection(v) is true for a single-cycle fan, replace isovertices[0] by the first candidate that yields zero local
+     foldovers (tie-break by minimal movement):
+      - C0: current (vit->info().isov if available)
+      - C1: compute_centroid_of_voronoi_edge_and_isosurface(...) (already used as fallback today)
+      - C2: project_to_sphere(C1, cube_center, compute_sphere_radius(...)) (same construction as multi-cycle)
+        This is purely combinatorial (3 choices) + exact local intersection test, and only runs on the rare failing vertices.
+  2. Witness-driven single-cycle “flip” (still finite): for the first intersecting fan pair (p,a,b) vs (p,c,d), add 1–2 extra candidates derived deterministically from the witness, e.g. reflect C1 (or C2) through
+     cube_center (diametric reflection) and re-test. This mirrors the existing multi-cycle reflection strategy, but applied to single-cycle only when a foldover witness exists.
+
+  Multi-cycle foldover (delv_cycles≥2)
+  3) Broaden the objective of the existing multi-cycle resolver: when choosing among the multi-cycle candidate configurations (your current hyperplane/reflection choices), score each candidate by:
+  score = selfI(v) + Σ selfI(u) for the small set of adjacent vertices u that participate in the same witness triangles / 1-ring patch, using the existing “with overrides” counting pattern. This keeps the solver
+  deterministic, but makes it capable of fixing cases where moving a 2-cycle site eliminates foldovers centered at neighboring single-cycle sites (the aneurysm motif).
+  4) Bounded coupled search on the witness patch (general single+multi): for each foldover witness, collect the small vertex set involved (usually 4–6 isovertices from the 2–3 triangles) and do a bounded Cartesian
+  product over finite candidate sets:
+
+  - single-cycle vertices: {C0,C1,C2}
+  - 2-cycle vertices: existing small reflection set (and optionally also “swap cycles” as an extra discrete candidate)
+    Pick the lexicographically-first assignment that drives all local selfI counts to zero (or strictly decreases), with deterministic tie-breaks. This directly handles the bonsai mixed case (one multi-cycle + one
+    single-cycle foldover center) without any global post-processing.
+ 
+  Purely combinatorial alternative (no vertex motion)
+  5) Local cycle reassignment at the nearby multi-cycle vertex (matching flips): extend the existing “flip matching method” idea (like modify_cycles_pass) with a new trigger: if a foldover witness involves a multi-
+  cycle vertex, try a bounded set of local edge-matching flips around that vertex to move the offending facet(s) to the other cycle; recompute only affected cycles; accept only if it removes the foldover and doesn’t
+  introduce non-manifolds. This is discrete but more invasive to cycle structure.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ===================
+
+
+Here is a comment I just got: "I tried silicium at 125.5 (-sep_split 2 -sep_dist 2 -position_delv_on_isov) and got the intersection you mentioned. However, this foldover shouldn’t be happening if the
+  triangles are a subset of the Delaunay triangulation.
+ 
+  I think this self-intersection is also caused by multi isosurface vertices in one Voronoi cell.
+ 
+  When I use the option -position_multi_isov_on_delv, the intersection at (47.95, 20.99, 8.016) disappears, although I do get a new intersection at (48.2215, 20, 7.52857) which is the location of
+  vertices 1 and 2. This intersection is expected since with -position_multi_isov_on_delv, two vertices are positioned at the same location. The triangulation still looks wrong since it looks like there
+  are 4 triangles in the same plane.
+ 
+  Could you implement an -out_delv option which outputs the Delaunay triangulation as a .off file to file delv.off?  We could then crop this file and see if the triangles in the isosurface are a subset
+  of the Delaunay triangulation."
+  There's a -out_delv option already implemented with -min "" -max "" to crop it into smaller sample, utilize it to investigate the question/issue mentioned in the comment. Also, in tool/ use ijkmeshinfo to check mesh stats and conditions, use ijkmesh to do crops on either the mesh or the triangulation outputed by -out_delv.
+  Some other examples to check: aneurysm @12.6, 143, engine @139.8, and more you could find at exhaustive_results/csv. ( all with -sep_split 2 -sep_dist 2 enabled and ignore the -foldover option for now)
+  Output should be a clearly formatted report on the cause of the self-intersections detected with detailed explaning with real supporting examples of the reasoning behind your statements, content in the report includes what you find, what you tried, what you looked at and detailed evidence in a separate temporary folder so that I can reproduce or validate on your conclusions. Also give your proposal on how to modify the algorithm to solve the intersections locally ( Rule: No heuristic search, need to be deterministic/geometric, no post-processing afterwards)
+  Some other suggestions: There is tool to output the delaunay triangulations into a separate off file, you could probably trace the entire process of the algorithm executing and produces a self-intersection detected by ijkmeshinfo -selfI
+
+
+
+ 
+• - -out_delv already does what they’re asking (with optional cropping):
+    ./build-local/vdc-del -off -o silicium_iso125.5_sep2_dist2.off -sep_split 2 -sep_dist 2 -position_delv_on_isov -out_delv "45 18 6" "51 24 10" 125.5 data/silicium.nhdr
+    This writes delv_silicium_iso125.5_sep2_dist2_crop.off in the current directory (plus the isosurface OFF you specified with -o).
+  - Using that crop around the reported intersection, the Delaunay facet mesh has no self-intersections, while the isosurface mesh still does (4 pairs at (47.9523,20.9989,8.01619) and
+    (47.9523,20.9989,25.9838)), so the foldover is coming from isovertex placement (multi-isov within a Voronoi cell), not from the Delaunay triangulation itself.
+  - Adding -foldover fixes this silicium case completely (no self-intersections):
+    ./build-local/vdc-del -off -o silicium_iso125.5_sep2_dist2_foldover.off -sep_split 2 -sep_dist 2 -position_delv_on_isov -foldover 125.5 data/silicium.nhdr
+
+
+
+
+
+• - -position_delv_on_isov changes where the Delaunay sites (vit->point()) are placed: it uses each active cube’s Cube::accurateIsoCrossing (centroid of edge/isovalue intersections) instead of the cube
+    center (src/vdc_del_main.cpp:401, src/processing/vdc_grid.cpp:559).
+  - Single-cycle vertices: the output isovertex is set to the stored per-cube sample vit->info().isov when available (src/processing/vdc_del_cycles.cpp:3269). So the isosurface vertex position is the
+    cube’s iso-crossing either way; the option mainly makes the Delaunay vertex location coincide with that point.
+  - Multi-cycle vertices: per-cycle isovertices are computed from Voronoi-edge/isovalue centroids, then projected onto a sphere centered at cube_center = vit->point() (src/processing/
+    vdc_del_cycles.cpp:3267, src/processing/vdc_del_cycles.cpp:3300). With -position_delv_on_isov, that center is the iso-crossing; otherwise it’s the cube center (and this feeds into later self-
+    intersection/foldover passes).
+  - If -sep_split > 0, the code already uses iso-crossing points as Delaunay sites even without -position_delv_on_isov, so the option can be redundant for site placement in those runs (src/
+    vdc_del_main.cpp:406).
+
+
+
+ 
+• - The (47.9523,20.9989,8.01619) intersection is caused by a small multi-cycle isovertex fan piercing a neighboring single-cycle fan, not by any non-Delaunay triangles.
+  - In the baseline mesh (/tmp/silicium_base.off), both intersecting pairs involve the 3-triangle fan at isovertex 1002 (triangles 19538/19539/19540) and the symmetric 3-triangle fan at isovertex 11930 (triangles
+    23982/23983/23984); each of 1002 and 11930 is ~0.06739 away from its nearest Delaunay site, i.e. they’re multi-isov positions, not Delaunay vertices.
+  - The only change that fixes the intersections is -foldover, and it does so by moving exactly two boundary (single-cycle) vertices off their Delaunay sites: 9491 and 11929 (no other vertex moves); this prevents the 3-triangle
+    multi-cycle fan from “stabbing through” the neighbor fan.
+  - This matches the intent of the foldover pass: src/processing/vdc_del_cycles.cpp:4111 explicitly targets “small multi-cycle cycles (<=4 facets)” piercing “neighboring single-cycle triangle fan”, and it’s completely skipped
+    unless -foldover is enabled (src/processing/vdc_del_cycles.cpp:4062).
+
+
+
+
+
+In this silicium case the culprit is the 3-facet cycle isovertices being projected onto the “multi-isov sphere” (src/processing/vdc_del_cycles.cpp:2309 + src/processing/vdc_del_cycles.cpp:3300): that small radial offset is
+    enough for the 3-triangle fan to pierce a neighboring single-cycle vertex star, creating a shared-vertex foldover even though the connectivity comes from Delaunay facets.
+  - You can fix it with essentially zero machinery by shrinking just those small-cycle offsets: I verified that moving only the two 3-triangle isovertices (indices 1002 and 11930 in the OFF) toward their Delaunay sites
+    eliminates all self-intersections; even scaling the offset by 0.85 (15% shrink) was enough.
+ 
+  Low-overhead local strategies (no -foldover pass):
+ 
+  - Per-cycle radius damping (no intersection tests): in initialize_cycle_isovertices (src/processing/vdc_del_cycles.cpp:3242), use a smaller radius for small cycles, e.g. cycle_radius = sphere_radius * 0.5 when cycles[c].size()
+    <= 3 (or a simple size-based table), then project_to_sphere(..., cycle_radius).
+  - Radial backoff only when needed (tiny local check): for cycles with <=4 facets, test that cycle’s fan triangles against the boundary-vertex stars (the same neighborhood -foldover targets, but only for that cycle); if any
+    hit, shrink radius by a fixed factor (e.g. 0.85, 1–3 tries) and fall back to the center if still intersecting.
+  - If you prefer not touching multi-cycle isovertices: do a single-step nudge of the boundary single-cycle vertex along its fan normal by ~0.1*min_boundary_edge when that boundary star folds over (this is basically the cheapest
+    slice of what -foldover ends up doing).
+ 
+  If you tell me which of the first two you prefer (always-on damping vs. “only-on-hit” radial backoff), I can implement it in src/processing/vdc_del_cycles.cpp with minimal changes.
+
+
+
+
+
+
+Existing -out_delv (and what it shows)
+ 
+  - -out_delv already writes a Delaunay-facet OFF: see src/vdc_del_main.cpp:451 and src/vdc_del_main.cpp:104. Example run (no -foldover):
+    ./build-local/vdc-del -terse -off -o /tmp/silicium_125.5_sep2_dist2.off -sep_split 2 -sep_dist 2 -out_delv '46 19 6' '50 23 10' 125.5 data/silicium.nhdr → delv_silicium_125.5_sep2_dist2_crop.off
+  - On silicium 125.5, the isosurface has 4 self-intersections, while the Delaunay facet dump has none:
+    tool/ijkmeshinfo -selfI /tmp/silicium_125.5_sep2_dist2.off → 4 pairs (same as analysis/cross_dataset_selfi/silicium_iso125.5_selfi.txt:1)
+    tool/ijkmeshinfo -selfI delv_silicium_125.5_sep2_dist2_crop.off → “Surface has no self intersections.”
+  - The intersecting isosurface triangles correspond to actual Delaunay facets, but the isosurface is not a geometric subset of the Delaunay triangulation because at least one isovertex is moved off its Delaunay site:
+      - For the lower intersection (triangles 16863 vs 19538), the isosurface vertex 1002 is not at any Delaunay vertex in the cropped delv_*.off; its nearest Delaunay site is distance 0.067389 away, and the implied Delaunay
+        facet exists. Same pattern for the upper intersection with isovertex 11930. This matches the “subset-of-Delaunay shouldn’t fold” concern: connectivity comes from Delaunay facets (see src/processing/
+        vdc_del_triangles.cpp:50), but vertex placement changes geometry.
+
+  Root-cause buckets (with concrete evidence)
+
+  - A) Coincident multi-cycle isovertices ⇒ many “point” intersections (vertex-touch)
+      - These show up as “everything intersects at exactly the same coordinate”, and the count matches cycle_facets(A) * cycle_facets(B):
+          - Engine 139.8: 5*3=15 (from analysis/cross_dataset_selfi/trace/engine_iso139.8/isov_8269.txt:1 and analysis/cross_dataset_selfi/trace/engine_iso139.8/isov_8271.txt:1), and analysis/cross_dataset_selfi/
+            engine_iso139.8_selfi.txt:1 has 17 total = 15-at-that-point + 2 elsewhere.
+          - Neghip 13.0: 4*5=20 (analysis/cross_dataset_selfi/trace/neghip_iso13.0/isov_14632.txt:1, analysis/cross_dataset_selfi/trace/neghip_iso13.0/isov_14633.txt:1) and analysis/cross_dataset_selfi/neghip_iso13.0_selfi.txt:1
+            is 20.
+          - Lobster 33.9: 10*3=30 (analysis/cross_dataset_selfi/trace/lobster_iso33.9/isov_100240.txt:1, analysis/cross_dataset_selfi/trace/lobster_iso33.9/isov_100241.txt:1) and analysis/cross_dataset_selfi/
+            lobster_iso33.9_selfi.txt:1 is 30.
+          - Engine 134.0: 7*3=21 (analysis/cross_dataset_selfi/trace/engine_iso134.0/isov_52300.txt:1, analysis/cross_dataset_selfi/trace/engine_iso134.0/isov_52301.txt:1) and analysis/cross_dataset_selfi/
+            engine_iso134.0_selfi.txt:1 is 21.
+  - B) “Neighbor-star piercing / within-star foldover” driven by an off-site vertex
+      - Silicium 125.5: the selfI pair 16863 vs 19538 is in the star of 9491 (analysis/cross_dataset_selfi/trace/silicium_iso125.5/isov_9491.txt:1), but the offending vertex is 1002, which is 0.067389 off its nearest Delaunay
+        site (shown via -out_delv crop).
+      - Engine 139.8 remaining 2 pairs (at 104.837…): trace shows they involve triangles using vertex 62415, which is off-site (analysis/cross_dataset_selfi/trace/engine_iso139.8/isov_62415.txt:1) even though the “center”
+        vertices are on-site (analysis/cross_dataset_selfi/trace/engine_iso139.8/isov_62420.txt:1).
+
+  Evidence: how far “radius damping / radial backoff” gets (no -foldover)
+
+  - Silicium 125.5 (baseline 4):
+    damp 1002 only (α=0.85) → 2 pairs remain (only the upper point); damp 11930 only → 2 pairs remain; damp both (α=0.85 or 0.8 or 0.5) → 0 pairs.
+  - Engine 139.8 (baseline 17):
+    damp 8271 (α=0.8) → 2 pairs remain (only the 104.837… point); damp 62415 (α=0.5) → 15 pairs remain (only the 125.989… coincidence point); damp 8271 (0.8) + damp 62415 (0.5) → 0 pairs.
+  - Neghip 13.0 (baseline 20): best I found with any radial separation of the coincident pair is 4 pairs; a 6×6 alpha grid for (14632,14633) never reached 0.
+  - Lobster 33.9 (baseline 30): moving the coincident-pair vertex 100240 toward its delv_pos reduces to 3 pairs, but I could not get below 3 with additional radial damping of the nearby off-site vertices involved in those
+    remaining intersections.
+  - Engine 134.0 (baseline 21): damping 52300 reduces to 3 pairs (damping 52301 bottoms out at 9); still not 0 via radial-only at that delv.
+  - Lobster 15.0 (baseline 55): damping one vertex in each of the two big “6×3=18” coincidence hotspots reduced to 37, but the intersections persisted near those same regions (coordinates shift because the vertex moved).
+ 
+  Minimal-overhead proposal (stays within “radius damping + backoff”, no -foldover)
+ 
+  - 1) Fix “coincident cycle isovertices” deterministically via per-cycle radius damping/staggering.
+    Right now coincidence in count_self_intersection_pairs is only +1 per coincident cycle pair (src/processing/vdc_del_cycles.cpp:1317), but ijkmeshinfo effectively counts ~cycle_facets[a]*cycle_facets[b]. Reweighting the
+    coincidence penalty to that product (or using it as a separate objective term) would make the existing “shrink” candidates in Stage 2 actually win for engine/neghip/lobster-style cases.
+  - 2) Add a tiny bounded “radial backoff” loop for non-coincident local foldovers caused by an off-site vertex.
+    When a local intersection witness is found, pick the involved isovertex with largest ||pos - delv_pos|| and try α in a short fixed ladder (e.g. 0.85 → 0.7 → 0.5 → 0.3) until local intersections drop. This is exactly what
+    fixed silicium (needs α≤0.85 on both offending vertices) and engine’s remaining 2 pairs (needed α≈0.5 on 62415).
+ 
+  If you confirm, I can implement (1) the coincidence penalty/scoring change and (2) a small radial-backoff candidate ladder inside Stage 2 (still with -foldover OFF) and re-run the same dataset/isovalue set to verify
+  improvements.
+ 
+
+
+
+
+
+Updated local self‑intersection scoring to heavily penalize coincident multi‑cycle isovertices using cycle_facets[a]*cycle_facets[b] (instead of +1), in both count_self_intersection_pairs() and the overrides variant (src/
+    processing/vdc_del_cycles.cpp:1044, src/processing/vdc_del_cycles.cpp:1305).
+  - Extended Stage 2 multi‑cycle resolution candidates with per‑cycle radial damping/backoff toward the Delaunay site (α ∈ {0.90, 0.85, 0.80, 0.75, 0.50} + center), for both 2‑cycle and N‑cycle cases (src/processing/
+    vdc_del_cycles.cpp:2638, src/processing/vdc_del_cycles.cpp:2968).
+  - Evidence (all runs without -foldover): analysis/cross_dataset_selfi/selfi_after_stage2_damping.txt:1. Key deltas: engine 134.0 21→0, lobster 33.9 30→0, engine 139.8 17→5, neghip 13.0 20→5, lobster 15.0 55→30, silicium 125.5
+    stays 4→4 (analysis/cross_dataset_selfi/selfi_after_stage2_damping.txt:7).
+  - If you want me to proceed: the remaining silicium/engine139.8 residuals look consistent with single‑cycle fan foldovers (not multi‑cycle coincidence), so the next “no‑foldover” step would be a tiny radial‑only fix pass for
+    single‑cycle fans that detects a local witness and tries the same α ladder (no heuristic search).
+
+
+
+
+
+
+
+
+
+  • - You’re right: 0.9, 0.85, 0.8, 0.75, 0.5 + center was too many. I trimmed Stage 2 per-cycle damping to {0.85, 0.80, 0.50, center} (dropped 0.9 and 0.75) in src/processing/vdc_del_cycles.cpp:2638.
+  - Implemented the single-cycle fan “radial-only” pass (no -foldover) as Stage 2.5 in src/processing/vdc_del_cycles.cpp:4130 and wired it in src/processing/vdc_del_cycles.cpp:4703. It uses radial damping + a limited radial
+    backoff (backoff125) and a deterministic fallback direction only when the baseline is exactly at the site.
+  - Evidence (all runs without -foldover): analysis/cross_dataset_selfi/selfi_after_stage2_damping.txt:1
+      - silicium 125.5: 4 → 0
+      - engine 139.8: 17 → 3
+      - engine 134.0: 21 → 0
+      - neghip 13.0: 20 → 5
+      - lobster 33.9: 30 → 0
+      - lobster 15.0: 55 → 30
+  - Debug proof the new pass is actually doing work:
+      - silicium: [DEL-SELFI] single-cycle radial pass: suspects=356, detected=2, resolved=2, unresolved=0
+      - engine 139.8: [DEL-SELFI] single-cycle radial pass: suspects=10584, detected=1, resolved=1, unresolved=0
+
+
+
+
+
+
+
+TODO:
+1. Avoid small dihedral angles in the triangulation
+2. Flip sign of internal voronoi vertices in a tet if the cosine of the dihedral angle is greater than some threshold
+
+
+
+
+
+
+
+
+Checks on other known selfI cases
+
+  - I re-ran the previously self-intersecting set from tmp/selfI_sliver_eval_2026-01-19/REPORT_UPDATE.md using the new cycle-separating-direction initialization (same flags: -off -sep_split 2 -sep_dist 2).
+  - Results + repro script are in:
+      - tmp/cycle_sep_dir_eval_2026-01-19_more/REPORT.md:1
+      - tmp/cycle_sep_dir_eval_2026-01-19_more/repro.sh:1
+
+  Key outcomes (selfI / duplicate-groups):
+
+  - Fixed: engine@140.0, engine@142.4, engine@134.0 → 0 selfI, 0 dups (tmp/cycle_sep_dir_eval_2026-01-19_more/engine_*.txt)
+  - Improved but not fully fixed:
+      - neghip@13.0 → 4 selfI, 0 dups (tmp/cycle_sep_dir_eval_2026-01-19_more/neghip_13.0_selfI.txt:1)
+      - lobster@33.9 → 2 selfI, 0 dups (tmp/cycle_sep_dir_eval_2026-01-19_more/lobster_33.9_selfI.txt:1)
+      - lobster@18.0 → 14 selfI, 0 dups (tmp/cycle_sep_dir_eval_2026-01-19_more/lobster_18.0_selfI.txt:1)
+  - Regression in this quick check:
+      - lobster@15.0 → 112 selfI, 1 dup-group (tmp/cycle_sep_dir_eval_2026-01-19_more/lobster_15.0_selfI.txt:1, tmp/cycle_sep_dir_eval_2026-01-19_more/lobster_15.0_dups_round6.txt:1)
+
+  ———
+
+  ## What “fallback to centroid→sphere projection” means (exactly)
+
+  This happens only for multi-cycle vertices, per cycle, when the new direction computation says “no direction”.
+
+  In initialize_cycle_isovertices() (src/processing/vdc_del_cycles.cpp:2378):
+
+  - We first try the new method:
+      - compute_cycle_separating_direction(...) (src/processing/vdc_del_cycles.cpp:1549)
+      - If it returns true, we place the isovertex as:
+          - iso = v0 + R * dir (src/processing/vdc_del_cycles.cpp:2518)
+  - If it returns false, we fall back to the older method:
+      1. Compute a cycle “centroid” from Voronoi-edge / isovalue intersection points:
+          - compute_centroid_of_voronoi_edge_and_isosurface(...) (src/processing/vdc_del_cycles.cpp:560)
+      2. Project that centroid onto the sphere around the Delaunay site:
+          - project_to_sphere(centroid, v0, R) (same file; used previously for multi-cycle)
+
+  So “centroid→sphere projection” is literally: use the vector (centroid - site) as the direction, then normalize and scale to radius R.
+
+  When can fallback happen?
+
+  - When the oriented facet normals for that cycle don’t admit a stable nonzero min-sphere center (the min enclosing sphere center is numerically ~0), i.e. the normals “balance out” around the origin and the algorithm
+    can’t produce a separating direction.
+
+  ———
+
+  ## How the current vdc_del_cycles module works (end-to-end)
+
+  This is src/processing/vdc_del_cycles.cpp + include/processing/vdc_del_cycles.h.
+
+  ### Inputs coming into this module
+
+  By the time cycle code runs, earlier pipeline stages have already:
+
+  1. Built the Delaunay triangulation.
+  2. Computed each cell’s circumcenter scalar + sign (cell->info().circumcenter_scalar, flag_positive).
+  3. Marked isosurface facets (cell->info().facet_is_isosurface[i]) from the positive cell side.
+
+  A “cycle” at a Delaunay vertex is stored as a list of (cell_index, facet_index) pairs (see VertexInfo::facet_cycles in include/core/vdc_type.h:38).
+
+  ### Step 8: build facet cycles around each active Delaunay vertex
+
+  - For each active vertex v, collect all incident isosurface facets (each facet is a triangle opposite facet_index in the owning cell).
+  - Build adjacency between those facets around v using the edge-matching logic (and optionally run the modify-cycles pass to fix non-manifold matchings).
+  - The output is v->info().facet_cycles: multiple disjoint loops (“cycles”) if the isosurface passes multiple times through the same Voronoi cell.
+
+  ### Step 9: compute isovertex positions per cycle
+
+  This is orchestrated by:
+
+  - compute_cycle_isovertices(...) (src/processing/vdc_del_cycles.cpp:3366)
+
+  Internally:
+
+  Stage 1: initialize cycle isovertices (src/processing/vdc_del_cycles.cpp:2378)
+
+  - Build cell_by_index for O(1) lookup from cell_index to Cell_handle (because cycles store indices).
+  - For each active Delaunay vertex v:
+      - If it has 1 cycle:
+          - If an isosurface sample exists (v->info().has_isov_sample), use that point directly (this is the “single isov = sample” behavior).
+          - Else fall back to compute_centroid_of_voronoi_edge_and_isosurface(...).
+      - If it has >1 cycles:
+          - Compute a sphere radius R = 0.1 * min_incident_edge_length (compute_sphere_radius, src/processing/vdc_del_cycles.cpp:1446)
+          - For each cycle c:
+              - Try new direction:
+                  - compute_cycle_separating_direction(v, cycles[c], ...) (src/processing/vdc_del_cycles.cpp:1549)
+                  - It computes, per facet in the cycle, an oriented unit normal pointing toward the owning cell:
+                      - compute_oriented_unit_facet_normal(...) (src/processing/vdc_del_cycles.cpp:1512)
+                  - Then runs CGAL::Min_sphere_of_spheres_d on those normals-as-points (radius 0) and uses the min-sphere center as direction (normalized).
+              - If direction found: iso(c) = v + R * dir.
+              - Else: fall back to centroid→sphere projection for that cycle (as explained above).
+
+  Stage 2: resolve multi-cycle self-intersections
+
+  - Still present and still runs after Stage 1:
+      - resolve_multicycle_self_intersections(...) (src/processing/vdc_del_cycles.cpp:2550 region)
+  - It detects local triangle-triangle self intersections around multi-cycle vertices and tries deterministic candidate adjustments (reflections through the site, etc.) to reduce/resolve them.
+  - Important: the new direction code currently replaces initial placement, but Stage 2 is still the same “candidate-based” resolver afterward.
+
+  Stage 3: resolve within-cycle foldovers
+
+  - Also still present:
+      - resolve_suspect_cycle_fan_foldovers(...) (src/processing/vdc_del_cycles.cpp:3090 region)
+  - It targets big single-cycle fans (>=4 triangles) that can fold over even without multi-cycle cross-talk.
+
+
+
+
+
+
+
+
+
+
+  

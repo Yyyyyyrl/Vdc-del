@@ -1,0 +1,100 @@
+﻿Delaunay based representation and processing of isosurface cycles in a cell:
+
+struct DelaunayFacetInfo{
+	bool is_active;     //!< True if delaunay facet is in isosurface.
+               //! Indices of cycles containing Delaunay facet.
+               //! cycleIndex[i] is index of cycle around i'th facet vertex that contains the facet.
+	int cycleIndex[3];  //!< Indices of cycles containing Delaunay facet.
+	//! cycleMatchingFacet[i] = Facet that shares edge (facetv[i],facetv[(i+1)%3) with current facet and is in same cycle as current facet.
+	Facet_handle cycleMatchingFacet[3];
+}
+
+struct isoCycle {
+	IsosurfaceVertex isov;
+	//! List of facets in cycle.
+	std::vector<Facet_handle> cycleFacet;
+}
+
+
+
+void cycle_match_all_facets(const bool flag_separate_negative, Delaunay_triangulation dt)
+/* Match all facets. If flag_separative_negative, then match to separate negative Voronoi vertices. If not(flag_separate_negative), then match to separate positive Voronoi vertices. */
+1. ForEach active delaunay vertex v0:
+a. dt.incident_edges(v0, incident_edge_list);
+b. ForEach Delaunay edge e in incident_edge_list:
+i. cycle_match_facets_containing_edge(flag_separate_negative, dt, e);
+
+FacetCirculator get_next_active_facet(const FacetCirculator f0)
+/* Get next active facet after f0 */
+/* Returns f0 if there are no active facets in list specified by circulator */
+1. FacetCirculator f = f0+1;
+2. While(not(f.is_active) and (f != f0) do
+a. f = f+1;
+3. return f
+
+Cell_handle get_cell_between_facet_and_next_facet(const FacetCirulator f0)
+/* Return cell between facets f0 and f0+1 */
+1. f1 = f0+1;
+2. if (f0.cell() == f1.mirror().cell()) return f0.cell();
+3. else return f1.cell();
+
+int get_index_of_vertex_in_facet(Facet_handle f, Vertex_handle v)
+/* Return index (0,1,2) of vertex in facet */
+1. Cell_handle c = f.first;
+2. int facet_index = f.second;
+3. iv = (facet_index+1)%NUM_CELL_VERTICES;
+4. for (int i = 0; i < 3; i++)
+a. j = (facet_index+1+i)%NUM_CELL_VERTICES;
+b. if (c.vertex(j) == v)
+i. return j
+5. throw error; /* Vertex v is not in facet */ 
+
+
+
+Vertex_handle get_vertex_of Delaunay_edge(const Edge & e, const bool flag_endpoint1)
+/* Return vertex handle of endpoint 0 or endpoint 1 of edge */
+1. Cell_handle c = e.first
+2. If (flag_endpoint1) 
+a. i = e.third;
+3. else
+a. i = e.second;
+4. return c->vertex(i);
+
+
+void cycle_match_facets_containing_edge
+(const bool flag_separate_negative, Delaunay_triangulation dt, const Edge & e)
+/* Match active facets incident on (v0,v1) */
+1. Vertex_handle v0 = get_vertex_of_Delaunay_edge(e, false);
+2. Vertex_handle v1 = get_vertex_of_Delaunay_edge(e, true);
+3. FacetCirculator f0 = dt.incident_facets(e);
+4. If (not(f0.is_active))
+a. f0 = get_next_active_facet(f0);
+5. If (not(f.is_active)  /* No active facets incident on e */
+a. return
+6. cell0 = get_cell_between_facet_and_next_facet(f0);
+7. if (cell0.flag_positive != flag_separate_negative)
+a. f0 = get_next_active_facet(f0);
+8. cell0 = get_cell_between_facet_and_next_facet(f0);
+9. if (cell0.flag_positive != flag_separate_negative)
+/* This should never happen, but check. */
+a. Throw error;
+10. f1 = get_next_active_facet(f0);
+11. cycle_match_facets(e, f0, f1);
+12. while (f2 != f0)
+a. f3 = get_next_active_facet(f2)
+b. cycle_match_facets(e, f2, f3)
+c. f2 = get_next_active_facet(f3)
+
+
+
+void cycle_match_facets(FacetCirculator f0, FacetCirculator f1, Vertex_handle v0, Vertex_handle v1)
+/* Cycle match facets f0 and f1 */
+/* Precondition: Both f0 and f1 contain vertices v0 and v1 */
+1. j0 = get_index_of_vertex_in_facet(f0, v0)
+2. j1 = get_index_of_vertex_in_facet(f1, v1)
+3. f0.cycleMatchingFacet[j0] = f1;
+4. f1.cycleMatchingFacet[j1] = f0;
+
+
+
+

@@ -1,112 +1,85 @@
-# Build directories
-build/
-build-clang/
-build-gcc/
-cmake-build-*/
-.claude/
-data/
+# Local build and generated artifact trees
+/build*/
+/cmake-build-*/
+/artifacts/
+/test_results/
+/benchmark_results/
+/bipolar_test_results/
 
-#local testing and evaluation tools
-tool/
-t/
+# Machine-local data and external benchmark tools
+/data/
+/tool/
+/t/
 
-# Compiled Object files
+# Generated meshes, traces, and experiment output
+*.off
+*.ply
+!/tests/fixtures/**/*.off
+!/tests/fixtures/**/*.ply
+/simple_multi_failures_trace/
+/tmp/
+/analysis/
+/dir_test/
+/comparison/
+/random_remain/
+/*_dump/
+/temp_bd/
+/latest_*/
+/random_scalar_issue_cases*/
+/cgal_3d_mesh/build*/
+
+# Archive-only local research source material
+*.docx
+*.tex
+/paper/
+
+# Machine-local agent maps
+/AGENTS.md
+/CLAUDE.md
+/.agents/
+/.claude/
+/.codex/
+
+# Compiler and CMake output outside the standard build trees
 *.o
 *.obj
 *.lo
 *.slo
-
-# Compiled Static libraries
 *.a
 *.lib
 *.la
-
-# Compiled Dynamic libraries
 *.so
 *.dylib
 *.dll
-
-# Executables
 *.exe
 *.out
 *.app
-vdc
-test_vor
-test_modcyc
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
 
-# Test results and output files
-test_results/
-benchmark_results/
-bipolar_test_results/
-*.off
-*.ply
-*.csv
-
-# Test scripts
-vdc_test.sh
-
-# Python virtual environment
+# Python and local environments
+__pycache__/
+*.py[cod]
 .venv/
 venv/
-__pycache__/
-*.pyc
 
-# IDE and editor files
+# Editor, OS, temporary, and LaTeX output
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 .DS_Store
-
-# CMake generated files
-CMakeCache.txt
-CMakeFiles/
-cmake_install.cmake
-Makefile
-*.cmake
-!CMakeLists.txt
-
-# Temporary and backup files
+.AppleDouble
+.LSOverride
 *.tmp
 *.bak
 *.log
-
-# NRRD test data (large files)
-*.nrrd
-*.nhdr
-
-# Documentation build output
-volvis/
-
-# macOS specific
-.DS_Store
-.AppleDouble
-.LSOverride
-
-# Library directories (dependencies)
-Library/
-
-# Git attribute
-.gitattributes
-
-# Documents and helping write ups
-*.txt
-*.md
-!README.md
-*.docx
-*.tex
-paper/
-
-# Generated experiment/debug output directories
-tmp/
-analysis/
-dir_test/
-comparison/
-random_remain/
-*_dump/
-temp_bd/
-build-debug/
-latest_*/
-random_scalar_issue_cases*/
-cgal_3d_mesh/build*/
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out.ps

@@ -1,0 +1,55 @@
+﻿Position multiple isosurface vertices in a single cube: Algorithm
+
+
+NOTE: `-reposition_multi_isovA` uses only diametric reflections through `v0.Point()` (no multi-radius/rotations/fibonacci).
+NOTE: The acceptance test is the in-code self-intersection predicate (see `check_self_intersection()` / `triangles_have_nontrivial_intersection()`).
+
+
+
+bool is_cycle_in_positive_half_space(const Point p, const Vector normal, cycle)
+/* cycle contains a list of Delaunay vertices that form a cycle */
+/* return true if every vertex of cycle is in the positive half space (p, normal) */
+1. for (i = 0; i < cycle.vertex.size(); i++) 
+a. v1 = cycle.vertex[i];
+b. u = v1.Point() - p;
+c. if (dot_product(u,normal) <= 0) return false;
+2. return true;
+
+
+bool is_cycle_in_negative_half_space(const Point p, const Vector normal, cycle)
+1. const Vector opposite_normal = -normal;
+2. return is_cycle_in_positive_half_space(p, opposite_normal, cycle);
+
+
+
+
+
+
+bool does_bisecting_plane_separate_cycles(cycleA, cycleB, vposA, vposB)
+/* cycle contains a list of Delaunay vertices that form a cycle */
+/* Does plane bisecting (vposA,vposB) separate cycleA from cycleB? */
+1. posC = (vposA + vposB)/2.0;
+2. normalA = (vposA - vposB)/|vposA-vposB|;
+3. if not(is_cycle_in_positive_half_space(posC, normalA, cycleA)) return false;
+4. if not(is_cycle_in_negative_half_space(posC, normalA, cycleB)) return false;
+5. return true;
+
+
+bool find_vertex_positions_separating_cycles(Vertex_handle v0, cycleA, cycleB, vposA, vposB, new_vposA, new_vposB)
+/* Find vertex positions so that cycles A and B are separated (not-intersecting). */
+/* Return false if no vertex locations found */
+/* Initialize new_vposA and new_vposB */
+1. new_vposA = vposA; 
+2. new_vposB = vposB;
+3. if (does_bisecting_plane_separate_cycles(cycleA, cycleB, vposA, vposB), then:
+a. return true;
+4. vposB2 = 2*(v0.Point() - vposA) + vposA;
+5. if (check_self_intersection(v0, {vposA,vposB2}) == false), then:
+a. new_vposB = vposB2;
+b. return true;
+6. vposA2 = 2*(v0.Point() - vposB) + vposB;
+7. if (check_self_intersection(v0, {vposA2,vposB}) == false), then:
+a. new_vposA = vposA2;
+b. return true;
+/* Failed to find positions to separate cycles */
+8. return false;

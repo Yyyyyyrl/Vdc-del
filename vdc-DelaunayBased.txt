@@ -1,0 +1,62 @@
+Here is what the Delaunay based VDC would look like:
+1. Add boundary cells and sample active cells with parameters -sep_dist and -sep_split (and -supersample) to identify Delaunay sites; (Same as current algorithm.)
+2. Each Delaunay site is either on an isosurface sample point or near an isosurface sample point (depending on whether -position_delv_on_isov is set.)
+3. Compute Delaunay triangulation (CGAL);
+4. For each Delaunay vertex v
+a. v.isov = Location of isosurface vertex associated with v. /* This could be location of v, if -position_delv_on_isov.)
+5. For each finite Delaunay cell (tet)
+a. Compute and set cell.circumcenter, circumcenter of cell (center of sphere containing Delaunay cell).
+b. Compute and set cell.circumcenter_scalar, scalar value at circumcenter.
+c. Set cell.flag_positive to true if (cell.circumcenter_scalar >= isovalue)
+d. Otherwise, set cell.flag_positive to false;
+6. For each Delaunay facet f incident on two finite Delaunay cells, cellA, cellB:
+/* Note: This ensures that only the facets associated with cells with flag_positive = true will be marked as flag_isosurface. This will avoid double processing of Delaunay facets, since each Delaunay facet is in two Delaunay cells */
+a.  If (cellA.flag_positive == true) and (cellB.flag_positive == false)
+i. f.flag_isosurface = true;
+b. else f.flag_isosurface =false
+7. For each Delaunay vertex v
+a. If v is incident on some Delaunay facet f with f.flag_isosurface = true
+/* Mark "active" Delaunay vertices representing active Voronoi cells */
+i. v.active = true;
+ii. else v.active = false;
+8. For each active Delaunay vertex v
+a. Compute cycles of Delaunay facets incident on v
+b. Number of cycles is number of isosurface vertices associated with v
+c. For each cycle C, 
+i. Create isosurface vertex w;
+ii. C.isov = w;
+iii. Location of w is initially set to v.isov;
+9. For each active Delaunay vertex v associated with 2 or more isosurface vertices:
+a. For each cycle C of Delaunay facets (f.isosurface = true) around v, 
+i. w = C.isov;  /* w is the isosurface vertex associated with cycle C */
+ii. Compute centroid of Voronoi edge and isosurface intersections for Voronoi edges associated with the cycle C. 
+(See algorithm Compute_centroid_of_Voroni_edge_and_isosurface() below).
+iii. Project centroid onto sphere around v;
+iv. Set initial position of w to position of projected centroid;
+b. Check whether positions of isosurface vertices w creates self-intersection of cycle facets.
+c. If projection creates self-intersection, compute new positions for isosurface vertices w that do not create self-intersection.
+10. For each Delaunay facet f with f.flag_isosurface = true
+/* Since f is associated with cell c where c.flag_positive is true, this guarantees that orientation of isosurface facets are consistent */
+a. get_oriented_facet_vert(f, facetv[3])
+b. For i = 0,1,2:
+i. v = facetv[i];
+ii. C = cycle incident on v containing f
+iii. w[i] = C.isov
+c. Create isosurface triangle (w[0], w[1], w[2])
+
+
+Compute_centroid_of_Voronoi_edge_and_isosurface(Delaunay_facet_list)
+1. centroid = (0,0,0);
+2. numI = 0;
+3. For each Delaunay facet f of v with (f.flag_isosurface = true)
+a. cellA, cellB = Cells incident on f;
+b. (wA, wB) = (cellA.circumcenter, cellB.circumcenter)
+c. (sA, sB) = (cellA.circumcenter_scalar, cellB.circumcenter_scalar)
+/* Use linear interpolation to approximate intersection of line segment (wA,wB) and isosurface */
+d. p = ((isovalue -sB)*wA + (sA-isovalue)*wB)/(sA-sB)
+e. centroid = centroid + p;
+f. numI = numI+1;
+4. /* numI should never be 0. Throw error if numI = 0 */
+5. v.iso_centroid = centroid/numI;
+
+
