@@ -1,190 +1,122 @@
-# Delaunay-Based Dual Contouring (VDC-del) - 3D Isosurface Extraction
+# VDC-del
 
-## Overview
+VDC-del extracts triangle isosurfaces from three-dimensional scalar grids using
+Delaunay-based dual contouring. It combines Delaunay/Voronoi geometry with an explicit
+per-site cycle topology so that separate surface components in one Voronoi region can receive
+separate output vertices.
 
-VDC-del is a C++ implementation of a Delaunay-based dual contouring method for high-quality isosurface extraction from 3D scalar fields. Unlike standard dual contouring which uses a grid-based approach, this algorithm works directly in the Delaunay domain to generate high-quality triangle meshes. The algorithm is described in `vdc-DelaunayBased.txt` and `vdc-cycles-DelaunayBased.txt`.
+The repository provides two command-line programs:
 
-## Installation
+- `vdc-del`, the Teem-backed NRRD/NHDR isosurface extractor;
+- `vdc-meshdist`, a Teem-independent sampled symmetric mesh-distance utility for OFF files.
 
-### Prerequisites
-- CMake (3.12+)
-- CGAL (5.x) with Core component
-- Zlib
-- Teem (for NRRD/NHDR IO)
+The source tree also exposes a source-level C++ API under `include/vdc/`. The current install rule
+installs the executables, not a packaged C++ SDK.
 
-### Building from Source
+## Requirements
 
-```bash
-git clone <repository-url>
+- CMake 3.20 or newer;
+- a C++17 compiler;
+- CGAL with the Core component;
+- Teem when building `vdc-del`;
+- Python 3 when building or running the test suite.
+
+Catch2 3.8.1 is fetched by CMake when tests are enabled. A cached or locally supplied Catch2 source
+can be used in offline builds.
+
+## Build and test
+
+Configure Teem with `TEEM_ROOT` when it is not discoverable through normal CMake prefixes:
+
+```sh
+git clone https://github.com/Yyyyyyrl/Vdc-del.git
 cd Vdc-del
-mkdir build && cd build
-cmake .. -DTEEM_ROOT=/path/to/teem  # Optional if Teem is in default path
-make -j
+cmake --preset release -DTEEM_ROOT=/path/to/teem
+cmake --build --preset release --parallel
+ctest --preset release
 ```
 
-This builds two targets: `vdc-del` (the isosurface extractor) and `vdc-meshdist` (a mesh comparison utility).
+Install both executables to a staging prefix:
 
-## Usage
-
-### Basic Command Line Syntax
-
-Options must come before the positional arguments:
-
-```bash
-./vdc-del [OPTIONS] <isovalue> <(nhdr/nrrd) raw data file path>
+```sh
+cmake --install build-release --prefix "$PWD/install"
 ```
 
-### Output Options
-- `-o {output_filename}`: Specify output filename (default: derived from input filename)
-- `-off`: Generate output in .off format (default)
-- `-ply`: Generate output in .ply format
-- `-out_delv ["xmin ymin zmin" "xmax ymax zmax"]`: Output the Delaunay triangulation to `delv_<mesh>.off`; the optional bounding box (physical/output-space coordinates) crops the output
+To build and test `vdc-meshdist` without Teem:
 
-### Site Selection / Separation
-- `-sep_dist {D}`: Separation distance in refined subcubes (default: 1 = off)
-- `-sep_split {K}`: Number of cube splits per axis (default: 0 = no split; K=1 splits each cube into 8 subcubes)
-- `-max_sep {D}`: Select Delaunay sites as a maximal set of isosurface/grid-edge intersection points with pairwise Euclidean distance >= D, measured in physical units. Grid-boundary points are selected first. Replaces `-sep_dist`/`-sep_split`
-- `-site_subdiv {n}`: With `-max_sep`, virtually split each cube n times per axis before computing edge intersections (default: 0 = grid edges only)
-- `-max_sep_region "x0 y0 z0 x1 y1 z1 D"`: With `-max_sep`, use separation D inside the given axis-aligned box (physical coordinates). Repeatable; the last matching region wins (multi-resolution generation)
-
-### Grid Options
-- `-supersample {factor}`: Supersample the input data by the given factor
-
-### Isovertex Options
-- `-multi_isov`: Use multi iso-vertices mode (default)
-- `-single_isov`: Use single iso-vertices mode
-- `-position_delv_on_grid_center`: Position Delaunay vertices on cube centers
-
-### Multi-Cycle Resolution
-- `-no_modcyc`: Disable the modify-cycles pass (enabled by default)
-- `-pair_decider`: Decide the initial facet pairing at each ambiguous Delaunay edge from the scalar (trilinear) at the dual Voronoi polygon centroid, instead of the fixed separate-negatives convention
-- `-foldover`: Enable deterministic within-cycle fan foldover resolution (integrated into Stage 2 stabilization)
-- `-use_sep_dir`: Use separation-direction-based resolution (min-sphere of facet normals) instead of reflection candidates
-- `-move_cap_strict`: Strict tet-preservation gating for move-cap and orientation checks
-- `-move_cap_relax`: Relaxed gating: allow any opposite face (default)
-- `-no_move_cap`: Disable move-cap (restores the pre-cap multi-cycle projection radius)
-
-### Delaunay Refinement
-- `-refine_small_angles`: Insert Delaunay sites at circumsphere centers to improve small angles near the isosurface (default trigger: min_angle=20 deg, max_angle=off)
-- `-min_angle {deg}`: Trigger refinement if any isosurface-facet triangle angle is below this threshold (default: 20)
-- `-max_angle {deg}`: Trigger refinement if any isosurface-facet triangle angle is above this threshold (default: off)
-- `-refine_max_iterations {n}`: Maximum refinement iterations (default: 10)
-- `-refine_max_inserted_per_iteration {n}`: Maximum sites inserted per refinement iteration (default: 500)
-
-### Dihedral Flip
-- `-no_dihedral_flip`: Do not flip cell sign when a cell has 3/4 isosurface facets and any dihedral angle between those facets is below the threshold
-- `-dihedral_angle_threshold {deg}`: Dihedral angle threshold in degrees (default: 5)
-
-### Reporting
-- `-terse`: Print only the number of vertices/triangles and the output file
-- `-timing_stats`: Print timing statistics after the run
-- `-help`: Print the detailed help message
-
-### Debugging Options
-- `-debug`: Enable debug logging
-- `-position_multi_isov_on_delv`: For multi-cycle vertices, place all iso-vertices at the Delaunay vertex (disables repositioning)
-- `-multi_isov_trace`: Dump multi-cycle isovertex resolution trace as OFF/TXT under `simple_multi_failures_trace/`
-- `-dump_site_selection {json}`: Dump active cube sites (pre/post separation) to a JSON file
-- `-dump_facet_example {json}`: Dump one isosurface facet + Voronoi edge crossing example to a JSON file
-- `-dump_multicycle {json}`: Dump one multi-cycle vertex example (cycles, Voronoi edges, centroids) to a JSON file
-- `-dump_multicycle_vertex {i}`: Choose a specific Delaunay vertex index for `-dump_multicycle`
-- `-dump_isovertex_map {txt}`: Dump the isovertex->(delv,cycle,position) map as a text file
-
-### Examples
-
-Basic run (OFF output, multi-isov enabled by default):
-```bash
-./vdc-del 70.5 ./data/volvis/fuel.nhdr
+```sh
+cmake -S . -B build-no-teem \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DVDC_BUILD_EXTRACTOR=OFF \
+  -DBUILD_TESTING=ON
+cmake --build build-no-teem --parallel
+ctest --test-dir build-no-teem --output-on-failure
 ```
 
-PLY output with supersampling x2:
-```bash
-./vdc-del -ply -supersample 2 70.5 ./data/volvis/fuel.nhdr
+See [Development](docs/development.md) for presets and contributor checks and
+[Testing](docs/testing.md) for the complete local verification matrix.
+
+The CI-equivalent local driver runs strict Debug, Release, no-Teem core, and sanitizer profiles:
+
+```sh
+python3 scripts/run_ci_checks.py --teem-root /path/to/teem
 ```
 
-Single iso-vertices mode with separation:
-```bash
-./vdc-del -single_isov -sep_dist 2 -sep_split 2 70.5 ./data/volvis/fuel.nhdr
+## Use
+
+Options precede the two positional arguments:
+
+```text
+vdc-del [OPTIONS] <isovalue> <input.nhdr|input.nrrd>
 ```
 
-Maximal-separation site selection:
-```bash
-./vdc-del -max_sep 2 -site_subdiv 2 70.5 ./data/volvis/fuel.nhdr
+For example, the tracked sphere fixture can be extracted as OFF:
+
+```sh
+./build-release/vdc-del -off -o sphere.off 2 tests/fixtures/sphere_float_gzip.nrrd
 ```
 
-Terse output (useful for batch runs):
-```bash
-./vdc-del -terse 70.5 ./data/volvis/fuel.nhdr
+The parser's option registry is the authoritative option reference. Ask the executable to render
+it rather than relying on a copied option list:
+
+```sh
+./build-release/vdc-del --help
 ```
 
-Angle-based refinement (adds extra Delaunay sites near the isosurface):
-```bash
-./vdc-del -refine_small_angles -min_angle 20 70.5 ./data/volvis/fuel.nhdr
+The parser accepts `-h`, `--help`, and `-help`; accepts `--` as the option terminator; and preserves
+the legacy `-move_cap` alias. Strict move-cap gating and multiple isovertices are the extraction
+defaults. If `-off` or `-ply` disagrees with the output filename extension, the selected format is
+written and a warning is reported.
+
+`vdc-meshdist` compares two OFF meshes:
+
+```sh
+./build-release/vdc-meshdist [-sub L] [-scale_a S] [-scale_b S] [-terse] a.off b.off
 ```
 
-### Mesh Comparison Tool
+Run `vdc-meshdist -help` for its compact option reference.
 
-`vdc-meshdist` computes a sampled symmetric Hausdorff distance between two OFF meshes:
+## Documentation
 
-```bash
-./vdc-meshdist [-sub L] [-scale_a S] [-scale_b S] [-terse] meshA.off meshB.off
-```
+- [Architecture](docs/architecture.md) describes target ownership, boundaries, and the pipeline.
+- [Algorithm](docs/algorithm/overview.md) is the authoritative algorithm description.
+- [Testing](docs/testing.md) documents CTest, regression, benchmark, and local CI-equivalent runs.
+- [Development](docs/development.md) covers formatting, warnings, and change workflow.
+- [Design decisions](docs/decisions/README.md) record the invariants that implementations must
+  preserve.
+- [Intended behavior changes](docs/intended_changes.md) records approved deviations from the
+  frozen pre-refactor behavior.
 
-- `-sub L`: Barycentric sampling lattice level per triangle (default: 3)
-- `-scale_a S` / `-scale_b S`: Multiply mesh A/B vertex coordinates by S (default: 1)
-- `-terse`: Print a single CSV line: `hausdorff,meanAB,meanBA`
+Historical paper drafts and design notes remain useful provenance, but the documents above describe
+the implemented system.
 
-## File Structure
+## Contributing and citation
 
-```
-.
-├── CMakeLists.txt                    # CMake build configuration (targets: vdc-del, vdc-meshdist)
-├── README.md                         # Project documentation
-├── include/                          # Header files
-│   ├── core/                         # Core infrastructure
-│   │   ├── vdc.h                     # Main umbrella header
-│   │   ├── vdc_type.h                # Type definitions and CGAL types
-│   │   ├── vdc_utilities.h           # Utility functions and helpers
-│   │   ├── vdc_debug.h               # Compatibility wrapper for <vdc_debug.h>
-│   │   ├── vdc_commandline.h         # CLI parsing
-│   │   ├── vdc_timing.h              # Performance timing
-│   │   └── vdc_stats.h               # Statistics collection and reporting
-│   ├── processing/                   # Algorithm headers
-│   │   ├── vdc_func.h                # High-level algorithm orchestration
-│   │   ├── vdc_delaunay.h            # Delaunay triangulation structures
-│   │   ├── vdc_del_isosurface.h      # Isosurface extraction structures
-│   │   ├── vdc_del_cycles.h          # Cycle detection and self-intersection
-│   │   ├── vdc_grid.h                # Grid data structures
-│   │   ├── vdc_refinement.h          # Angle-based Delaunay refinement
-│   │   ├── vdc_sep_isov.h            # Isosurface vertex separation methods
-│   │   └── vdc_site_select.h         # Maximal-separation site selection
-│   ├── vdc_debug.h                   # Debug logging, tracing, and dump utilities
-│   └── vdc_io.h                      # Mesh output (OFF, PLY)
-├── src/                              # Source files
-│   ├── core/
-│   │   ├── vdc_commandline.cpp
-│   │   ├── vdc_utilities.cpp
-│   │   ├── vdc_timing.cpp
-│   │   └── vdc_stats.cpp
-│   ├── processing/
-│   │   ├── vdc_func_delaunay.cpp     # Delaunay triangulation construction
-│   │   ├── vdc_del_cells.cpp         # Cell circumcenters and facet marking
-│   │   ├── vdc_del_cycles.cpp        # Cycle detection, isovertex positioning, self-intersection resolution
-│   │   ├── vdc_del_triangles.cpp     # Triangle generation
-│   │   ├── vdc_grid.cpp              # Grid operations and supersampling
-│   │   ├── vdc_sep_isov.cpp          # Separation implementations
-│   │   ├── vdc_site_select.cpp       # Maximal-separation site selection
-│   │   └── vdc_refinement.cpp        # Angle-based Delaunay refinement
-│   ├── tools/
-│   │   └── mesh_distance.cpp         # vdc-meshdist: sampled symmetric Hausdorff distance
-│   ├── vdc_del_main.cpp              # Main application entry point
-│   ├── vdc_debug.cpp                 # Debug/trace/dump implementations
-│   └── vdc_io.cpp                    # Mesh output implementations
-```
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before proposing a change. In particular, geometry and CLI
+changes need characterization evidence and any intentional behavior difference must be registered
+before implementation.
 
-**Directory Organization:**
-- **`core/`**: Infrastructure code (types, utilities, CLI, timing, stats)
-- **`processing/`**: All computational geometry algorithms (Delaunay, grid, isosurface extraction)
-- **`tools/`**: Standalone utilities built alongside the main executable
+Citation metadata is provided in [CITATION.cff](CITATION.cff). The preferred paper citation is still
+a draft and must be updated when *Voronoi Dual Contouring* is published.
 
-Headers and sources carry Doxygen-style (`//!`) comments; key modules for orientation are `vdc_del_cycles.h` (cycle detection, isovertex computation, self-intersection resolution), `vdc_del_isosurface.h` (isosurface data structures), and `vdc_grid.h` (grid loading, supersampling, interpolation).
+VDC-del is distributed under the [MIT License](LICENSE).

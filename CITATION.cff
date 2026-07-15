@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: >-
+  If you use VDC-del, please cite the software and the preferred paper draft below. Update the
+  preferred citation from the published record when one becomes available.
+title: "VDC-del: Delaunay-Based Dual Contouring for Isosurface Extraction"
+type: software
+authors:
+  - family-names: Yan
+    given-names: Rulin
+  - family-names: Wenger
+    given-names: Rephael
+version: "1.0"
+date-released: 2026-07-15
+repository-code: "https://github.com/Yyyyyyrl/Vdc-del"
+license: MIT
+preferred-citation:
+  type: article
+  title: "Voronoi Dual Contouring"
+  authors:
+    - family-names: Yan
+      given-names: Rulin
+    - family-names: Wenger
+      given-names: Rephael

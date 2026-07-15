@@ -109,6 +109,12 @@ endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 add_test(
+  NAME unit.benchmark_runner
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_benchmarks.py
+)
+set_tests_properties(unit.benchmark_runner PROPERTIES LABELS unit)
+
+add_test(
   NAME unit.meshdist_calibration
   COMMAND
     ${Python3_EXECUTABLE}

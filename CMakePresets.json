@@ -15,6 +15,7 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "BUILD_TESTING": "ON",
+        "CGAL_DO_NOT_WARN_ABOUT_CMAKE_BUILD_TYPE": "TRUE",
         "VDC_ENABLE_WARNINGS": "ON",
         "VDC_ENABLE_WARNINGS_AS_ERRORS": "OFF"
       }
@@ -39,20 +40,66 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "BUILD_TESTING": "ON",
+        "CGAL_DO_NOT_WARN_ABOUT_CMAKE_BUILD_TYPE": "TRUE",
         "VDC_ENABLE_WARNINGS": "ON",
         "VDC_ENABLE_WARNINGS_AS_ERRORS": "OFF",
         "VDC_ENABLE_SANITIZERS": "ON"
+      }
+    },
+    {
+      "name": "ci-debug",
+      "displayName": "CI-equivalent Debug",
+      "inherits": "dev",
+      "binaryDir": "${sourceDir}/build-ci-debug",
+      "cacheVariables": {
+        "VDC_ENABLE_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "ci-release",
+      "displayName": "CI-equivalent Release",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-ci-release",
+      "cacheVariables": {
+        "VDC_ENABLE_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "ci-core",
+      "displayName": "CI-equivalent Teem-free core",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-ci-core",
+      "cacheVariables": {
+        "VDC_BUILD_EXTRACTOR": "OFF",
+        "VDC_ENABLE_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "ci-asan",
+      "displayName": "CI-equivalent ASan and UBSan",
+      "inherits": "asan",
+      "binaryDir": "${sourceDir}/build-ci-asan",
+      "cacheVariables": {
+        "VDC_ENABLE_WARNINGS_AS_ERRORS": "ON"
       }
     }
   ],
   "buildPresets": [
     {"name": "dev", "configurePreset": "dev"},
     {"name": "release", "configurePreset": "release"},
-    {"name": "asan", "configurePreset": "asan"}
+    {"name": "asan", "configurePreset": "asan"},
+    {"name": "ci-debug", "configurePreset": "ci-debug"},
+    {"name": "ci-release", "configurePreset": "ci-release"},
+    {"name": "ci-core", "configurePreset": "ci-core"},
+    {"name": "ci-asan", "configurePreset": "ci-asan"}
   ],
   "testPresets": [
     {"name": "dev", "configurePreset": "dev", "output": {"outputOnFailure": true}},
     {"name": "release", "configurePreset": "release", "output": {"outputOnFailure": true}},
-    {"name": "asan", "configurePreset": "asan", "output": {"outputOnFailure": true}}
+    {"name": "asan", "configurePreset": "asan", "output": {"outputOnFailure": true}},
+    {"name": "ci-debug", "configurePreset": "ci-debug", "output": {"outputOnFailure": true}},
+    {"name": "ci-release", "configurePreset": "ci-release", "output": {"outputOnFailure": true}},
+    {"name": "ci-core", "configurePreset": "ci-core", "output": {"outputOnFailure": true}},
+    {"name": "ci-asan", "configurePreset": "ci-asan", "output": {"outputOnFailure": true}}
   ]
 }
