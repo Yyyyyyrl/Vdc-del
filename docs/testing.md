@@ -126,7 +126,7 @@ python3 scripts/run_ci_checks.py \
   --catch2-source /path/to/Catch2-3.8.1
 ```
 
-With no `--profile`, it runs all four strict presets. `--profile` is repeatable when only selected
+With no `--profile`, it runs all five strict profiles. `--profile` is repeatable when only selected
 rows are needed:
 
 ```sh
@@ -136,10 +136,11 @@ python3 scripts/run_ci_checks.py \
   --teem-root /path/to/teem
 ```
 
-The driver configures, builds, and tests each profile. Release and core also install to fresh staging
-prefixes and smoke-test the installed programs. It accepts `--build-root`, `--generator`, `--jobs`,
-and `--cxx-compiler` overrides; `--catch2-source` supplies the pinned FetchContent source for an
-offline run. Run `python3 scripts/run_ci_checks.py --help` for the authoritative arguments.
+The driver configures, builds, and tests each profile. Release, core, and the optional CGAL row also
+install to fresh staging prefixes and smoke-test the installed programs. It accepts `--build-root`,
+`--generator`, `--jobs`, and `--cxx-compiler` overrides; `--catch2-source` supplies the pinned
+FetchContent source for an offline run. Run `python3 scripts/run_ci_checks.py --help` for the
+authoritative arguments.
 
 The presets cover:
 
@@ -149,6 +150,7 @@ The presets cover:
 | `ci-release` | Release extractor build, warnings as errors, tests, install, and installed-program smoke |
 | `ci-core` | Release no-Teem build, warnings as errors, tests, install, and `vdc-meshdist` smoke |
 | `ci-asan` | Debug extractor build with ASan/UBSan, warnings as errors, and unit/integration tests |
+| `ci-cgal` | Release opt-in CGAL mesher build, experimental smoke tests, install, and installed-program smoke |
 
 The behavior and performance gates complement that compile/test/install matrix:
 
@@ -167,8 +169,7 @@ ctest --preset ci-release
 
 The sanitizer option is supported with Clang-family and GNU compilers. Platform matrix coverage is
 Ubuntu/GCC Debug and Release, Ubuntu/Clang strict warnings, macOS/AppleClang, and ASan/UBSan. The
-Package 12 CGAL mesher, when enabled, belongs in a dedicated optional row and must not affect the
-default build.
+experimental CGAL mesher remains isolated in `ci-cgal` and does not affect the default build.
 
 ## Failure triage
 

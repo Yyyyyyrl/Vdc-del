@@ -10,6 +10,9 @@ The repository provides two command-line programs:
 - `vdc-del`, the Teem-backed NRRD/NHDR isosurface extractor;
 - `vdc-meshdist`, a Teem-independent sampled symmetric mesh-distance utility for OFF files.
 
+An experimental `vdc-cgal-mesher` comparison tool is available only when configured with
+`VDC_BUILD_CGAL_MESHER=ON`; it is not part of the default build.
+
 The source tree also exposes a source-level C++ API under `include/vdc/`. The current install rule
 installs the executables, not a packaged C++ SDK.
 
@@ -56,11 +59,22 @@ ctest --test-dir build-no-teem --output-on-failure
 See [Development](docs/development.md) for presets and contributor checks and
 [Testing](docs/testing.md) for the complete local verification matrix.
 
-The CI-equivalent local driver runs strict Debug, Release, no-Teem core, and sanitizer profiles:
+The CI-equivalent local driver runs strict Debug, Release, no-Teem core, sanitizer, and optional
+CGAL-mesher profiles:
 
 ```sh
 python3 scripts/run_ci_checks.py --teem-root /path/to/teem
 ```
+
+To build the experimental CGAL Mesh_3 comparison tool with a supported CGAL 6.1 or 6.x release:
+
+```sh
+cmake --preset ci-cgal -DTEEM_ROOT=/path/to/teem
+cmake --build --preset ci-cgal --parallel
+ctest --preset ci-cgal
+```
+
+See [its focused README](tools/cgal_mesher/README.md) for usage and licensing notes.
 
 ## Use
 

@@ -69,8 +69,8 @@ warning globally to avoid fixing one call site.
 Use the `asan` preset for AddressSanitizer and UndefinedBehaviorSanitizer on Clang/GNU. See
 [testing.md](testing.md) for strict, sanitizer, no-Teem, install, regression, and performance commands.
 The preferred pre-review entry point is `python3 scripts/run_ci_checks.py`; by default it runs the
-strict `ci-debug`, `ci-release`, `ci-core`, and `ci-asan` profiles. Use repeatable `--profile` flags to
-select rows and `--catch2-source` for an offline pinned Catch2 checkout.
+strict `ci-debug`, `ci-release`, `ci-core`, `ci-asan`, and optional `ci-cgal` profiles. Use repeatable
+`--profile` flags to select rows and `--catch2-source` for an offline pinned Catch2 checkout.
 
 ## Extending interfaces
 

@@ -82,6 +82,17 @@
       "cacheVariables": {
         "VDC_ENABLE_WARNINGS_AS_ERRORS": "ON"
       }
+    },
+    {
+      "name": "ci-cgal",
+      "displayName": "CI-equivalent experimental CGAL mesher",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-ci-cgal",
+      "cacheVariables": {
+        "VDC_BUILD_CGAL_MESHER": "ON",
+        "VDC_BUILD_EXTRACTOR": "OFF",
+        "VDC_ENABLE_WARNINGS_AS_ERRORS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -91,7 +102,8 @@
     {"name": "ci-debug", "configurePreset": "ci-debug"},
     {"name": "ci-release", "configurePreset": "ci-release"},
     {"name": "ci-core", "configurePreset": "ci-core"},
-    {"name": "ci-asan", "configurePreset": "ci-asan"}
+    {"name": "ci-asan", "configurePreset": "ci-asan"},
+    {"name": "ci-cgal", "configurePreset": "ci-cgal"}
   ],
   "testPresets": [
     {"name": "dev", "configurePreset": "dev", "output": {"outputOnFailure": true}},
@@ -100,6 +112,7 @@
     {"name": "ci-debug", "configurePreset": "ci-debug", "output": {"outputOnFailure": true}},
     {"name": "ci-release", "configurePreset": "ci-release", "output": {"outputOnFailure": true}},
     {"name": "ci-core", "configurePreset": "ci-core", "output": {"outputOnFailure": true}},
-    {"name": "ci-asan", "configurePreset": "ci-asan", "output": {"outputOnFailure": true}}
+    {"name": "ci-asan", "configurePreset": "ci-asan", "output": {"outputOnFailure": true}},
+    {"name": "ci-cgal", "configurePreset": "ci-cgal", "output": {"outputOnFailure": true}}
   ]
 }

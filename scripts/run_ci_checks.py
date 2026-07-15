@@ -31,6 +31,7 @@ class Profile:
     name: str
     build_type: str
     extractor: bool = True
+    cgal_mesher: bool = False
     sanitizers: bool = False
     install_smoke: bool = False
 
@@ -40,6 +41,9 @@ PROFILES = {
     "ci-release": Profile("ci-release", "Release", install_smoke=True),
     "ci-core": Profile("ci-core", "Release", extractor=False, install_smoke=True),
     "ci-asan": Profile("ci-asan", "Debug", sanitizers=True),
+    "ci-cgal": Profile(
+        "ci-cgal", "Release", extractor=False, cgal_mesher=True, install_smoke=True
+    ),
 }
 
 
@@ -138,6 +142,7 @@ def configure_command(
         "-DVDC_ENABLE_WARNINGS=ON",
         "-DVDC_ENABLE_WARNINGS_AS_ERRORS=ON",
         f"-DVDC_BUILD_EXTRACTOR={'ON' if profile.extractor else 'OFF'}",
+        f"-DVDC_BUILD_CGAL_MESHER={'ON' if profile.cgal_mesher else 'OFF'}",
         f"-DVDC_ENABLE_SANITIZERS={'ON' if profile.sanitizers else 'OFF'}",
     ]
     if arguments.teem_root:
@@ -159,6 +164,9 @@ def run_install_smoke(
 ) -> None:
     meshdist = executable(install_dir, "vdc-meshdist")
     recorder.run(f"{profile.name}:meshdist-help", [str(meshdist), "-help"])
+    if profile.cgal_mesher:
+        cgal_mesher = executable(install_dir, "vdc-cgal-mesher")
+        recorder.run(f"{profile.name}:cgal-mesher-help", [str(cgal_mesher), "--help"])
     if not profile.extractor:
         return
 

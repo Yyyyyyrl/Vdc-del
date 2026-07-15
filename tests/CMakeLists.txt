@@ -114,6 +114,23 @@ add_test(
 )
 set_tests_properties(unit.benchmark_runner PROPERTIES LABELS unit)
 
+if(TARGET vdc-cgal-mesher)
+  add_test(
+    NAME experimental.cgal_mesher
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_cgal_mesher.py
+      --binary $<TARGET_FILE:vdc-cgal-mesher>
+      --fixture-dir ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
+  )
+  set_tests_properties(
+    experimental.cgal_mesher
+    PROPERTIES
+      LABELS "experimental;integration"
+      TIMEOUT 600
+  )
+endif()
+
 add_test(
   NAME unit.meshdist_calibration
   COMMAND

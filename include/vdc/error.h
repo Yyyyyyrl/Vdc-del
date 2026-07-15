@@ -19,7 +19,8 @@ enum class ErrorCode {
     CycleRepairDidNotConverge,
     CycleResolutionFailed,
     IncompleteMesh,
-    OutputWriteFailed
+    OutputWriteFailed,
+    MeshingFailed
 };
 
 struct Error {

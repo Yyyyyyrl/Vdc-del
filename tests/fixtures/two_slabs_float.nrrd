@@ -1,0 +1,14 @@
+NRRD0005
+# Two disconnected x-normal sublevel slabs for CGAL component seeding.
+type: float
+dimension: 3
+space dimension: 3
+sizes: 3 2 2
+spacings: 1.0 1.0 1.0
+space origin: (0.0,0.0,0.0)
+encoding: ascii
+
+-1 1 -1
+-1 1 -1
+-1 1 -1
+-1 1 -1

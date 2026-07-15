@@ -80,7 +80,7 @@ target_include_directories(vdc_pipeline
 target_link_libraries(vdc_pipeline PUBLIC vdc_core vdc_geometry)
 vdc_configure_target(vdc_pipeline)
 
-if(VDC_BUILD_EXTRACTOR)
+if(VDC_BUILD_EXTRACTOR OR VDC_BUILD_CGAL_MESHER)
   find_package(Teem REQUIRED)
 
   add_library(vdc_io STATIC
@@ -95,7 +95,9 @@ if(VDC_BUILD_EXTRACTOR)
   )
   target_link_libraries(vdc_io PUBLIC vdc_core PRIVATE Teem::Teem)
   vdc_configure_target(vdc_io)
+endif()
 
+if(VDC_BUILD_EXTRACTOR)
   add_executable(vdc-del src/app/vdc_del_main.cpp)
   target_include_directories(vdc-del PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_link_libraries(vdc-del PRIVATE vdc_cli vdc_pipeline vdc_io)
@@ -106,16 +108,24 @@ add_executable(vdc-meshdist src/tools/mesh_distance.cpp)
 target_link_libraries(vdc-meshdist PRIVATE vdc_geometry)
 vdc_configure_target(vdc-meshdist)
 
+if(VDC_BUILD_CGAL_MESHER)
+  if(CGAL_VERSION VERSION_LESS "6.1" OR CGAL_VERSION VERSION_GREATER_EQUAL "7.0")
+    message(FATAL_ERROR
+      "VDC_BUILD_CGAL_MESHER requires the supported CGAL Mesh_3 API range 6.1 <= CGAL < 7.0"
+    )
+  endif()
+  add_subdirectory(tools/cgal_mesher)
+endif()
+
 set(vdc_install_targets vdc-meshdist)
 if(TARGET vdc-del)
   list(APPEND vdc_install_targets vdc-del)
+endif()
+if(TARGET vdc-cgal-mesher)
+  list(APPEND vdc_install_targets vdc-cgal-mesher)
 endif()
 install(TARGETS ${vdc_install_targets} RUNTIME DESTINATION bin)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)
-endif()
-
-if(VDC_BUILD_CGAL_MESHER)
-  message(FATAL_ERROR "VDC_BUILD_CGAL_MESHER is reserved until the Package 12 integration is complete")
 endif()

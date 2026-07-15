@@ -17,6 +17,9 @@ vdc_core
 └── vdc_io ── Teem::Teem
 
 vdc-del ── vdc_cli + vdc_pipeline + vdc_io
+
+vdc_cgal_mesher ── vdc_core + CGAL::CGAL       (optional)
+vdc-cgal-mesher ── vdc_cgal_mesher + vdc_io    (optional)
 ```
 
 `vdc_core` owns public values, diagnostics, scalar-grid storage, and run-owned metrics.
@@ -24,10 +27,13 @@ vdc-del ── vdc_cli + vdc_pipeline + vdc_io
 depends on CGAL through `vdc_geometry` and its private Delaunay implementation. `vdc_io` is the only
 target that links Teem. `vdc_cli` converts the generated command-line registry into
 `ExtractionOptions`. The two applications contain presentation, filesystem, and process-exit
-policy.
+policy. The optional experimental mesher has a dependency-neutral internal contract and keeps its
+CGAL Mesh_3 implementation behind the `vdc_cgal_mesher` target.
 
-Setting `VDC_BUILD_EXTRACTOR=OFF` omits Teem discovery, `vdc_io`, and `vdc-del`; `vdc_cli`,
-`vdc-meshdist`, and Teem-independent tests remain buildable.
+Setting both `VDC_BUILD_EXTRACTOR=OFF` and `VDC_BUILD_CGAL_MESHER=OFF` omits Teem discovery,
+`vdc_io`, and `vdc-del`; `vdc_cli`, `vdc-meshdist`, and Teem-independent tests remain buildable.
+Enabling only the experimental mesher creates `vdc_io` for the shared NRRD reader and OFF writer
+without building `vdc-del`.
 
 ## Source ownership
 
@@ -47,6 +53,7 @@ Setting `VDC_BUILD_EXTRACTOR=OFF` omits Teem discovery, `vdc_io`, and `vdc-del`;
 | `src/io/` | Validated atomic OFF/PLY writers and Teem-backed NRRD reader |
 | `src/vdc_debug.*` | Run-scoped trace and compatibility dump support under `vdc::debug` |
 | `src/tools/` | Standalone `vdc-meshdist` application |
+| `tools/cgal_mesher/` | Opt-in CGAL Mesh_3 comparison library, application, and focused documentation |
 | `tests/` | Unit, integration, fixtures, and characterization support |
 | `scripts/` | Regression and benchmark automation |
 
