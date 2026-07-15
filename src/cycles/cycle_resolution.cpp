@@ -332,7 +332,8 @@ CycleMoveCapBound compute_cycle_maxdist_to_opposite_face_planes(
     Vertex_handle v,
     int cycle_idx,
     const StrictTetPreservationContext& strict_context,
-    const Vector3* move_dir
+    const Vector3* move_dir,
+    vdc::DiagnosticSink* debug_sink
 ) {
     CycleMoveCapBound out;
     if (v == Vertex_handle() || !v->info().active || v->info().is_dummy()) {
@@ -546,13 +547,16 @@ CycleMoveCapBound compute_cycle_maxdist_to_opposite_face_planes(
             trace_candidates,
             trace_dir);
         if (trace_write.wrote) {
-            DEBUG_PRINT("[DEL-MOVE-CAP-TRACE] v=" << v->info().metadata.id.legacy_value()
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-MOVE-CAP-TRACE] v="
+                        << v->info().metadata.id.legacy_value()
                         << " cycle=" << cycle_idx
                         << " file=" << trace_write.path.string()
                         << " candidates=" << trace_write.candidates
                         << " preserve_true=" << trace_write.preserve_true
                         << " direction_keep=" << out.direction_keep
-                        << " direction_skip=" << out.direction_skip);
+                        << " direction_skip=" << out.direction_skip;
+            });
         }
     }
 
@@ -703,7 +707,8 @@ static int apply_dihedral_orientation_gate_to_positions(
     const std::vector<Cell_handle>& cell_by_index,
     Vertex_handle v,
     std::vector<Point>& positions,
-    const StrictTetPreservationContext& strict_context
+    const StrictTetPreservationContext& strict_context,
+    vdc::DiagnosticSink* debug_sink
 ) {
     if (v == Vertex_handle()) {
         return 0;
@@ -719,9 +724,11 @@ static int apply_dihedral_orientation_gate_to_positions(
         }
     }
     if (clamped > 0 && vdc_debug::trace_selfi_enabled(v->info().metadata.id.legacy_value())) {
-        DEBUG_PRINT("[DEL-MOVE-GATE] v=" << v->info().metadata.id.legacy_value()
-                    << " clamped " << clamped
-                    << " cycle move(s) to Delaunay site.");
+        vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+            message << "[DEL-MOVE-GATE] v="
+                    << v->info().metadata.id.legacy_value() << " clamped "
+                    << clamped << " cycle move(s) to Delaunay site.";
+        });
     }
     return clamped;
 }
@@ -1162,7 +1169,8 @@ std::vector<std::pair<int,int>> simplify_cycle_facets(
     const std::vector<std::pair<int,int>>& cycle_facets,
     const std::vector<Cell_handle>& cell_by_index,
     const Delaunay& dt,
-    int cycle_index
+    int cycle_index,
+    vdc::DiagnosticSink* debug_sink
 ) {
     if (v0 == Vertex_handle()) {
         return cycle_facets;
@@ -1433,13 +1441,18 @@ std::vector<std::pair<int,int>> simplify_cycle_facets(
         if (trace) {
             const auto& fi = result[static_cast<size_t>(replace_i)];
             const auto& fj = result[static_cast<size_t>(replace_j)];
-            DEBUG_PRINT("[DEL-SIMPLIFY-CYCLE] v=" << v0->info().metadata.id.legacy_value()
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SIMPLIFY-CYCLE] v="
+                        << v0->info().metadata.id.legacy_value()
                         << " cycle=" << cycle_index
-                        << " replacing facets (" << fi.first << "," << fi.second << ")"
-                        << " and (" << fj.first << "," << fj.second << ")"
-                        << " via shared tet (cell " << shared_tet->info().metadata.id.legacy_value() << ")"
-                        << " with (" << new_cell_idx << "," << new_facet_idx << ")"
-                        << " facet_count " << result.size() << " -> " << (result.size() - 1));
+                        << " replacing facets (" << fi.first << "," << fi.second
+                        << ") and (" << fj.first << "," << fj.second << ")"
+                        << " via shared tet (cell "
+                        << shared_tet->info().metadata.id.legacy_value() << ")"
+                        << " with (" << new_cell_idx << "," << new_facet_idx
+                        << ") facet_count " << result.size() << " -> "
+                        << (result.size() - 1);
+            });
         }
 
         if (dump_file && trace_out) {
@@ -1486,10 +1499,13 @@ std::vector<std::pair<int,int>> simplify_cycle_facets(
     }
 
     if (trace && result.size() < cycle_facets.size()) {
-        DEBUG_PRINT("[DEL-SIMPLIFY-CYCLE] v=" << v0->info().metadata.id.legacy_value()
-                    << " cycle=" << cycle_index
-                    << " simplified " << cycle_facets.size()
-                    << " -> " << result.size() << " facets");
+        vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SIMPLIFY-CYCLE] v="
+                    << v0->info().metadata.id.legacy_value()
+                    << " cycle=" << cycle_index << " simplified "
+                    << cycle_facets.size() << " -> " << result.size()
+                    << " facets";
+        });
     }
 
     return result;
@@ -1517,7 +1533,8 @@ bool compute_cycle_separating_direction(
     const Delaunay& dt,
     int cycle_index,
     float separation_direction[3],
-    const std::string& trace_suffix
+    const std::string& trace_suffix,
+    vdc::DiagnosticSink* debug_sink
 ) {
     if (v0 == Vertex_handle()) {
         return false;
@@ -1764,14 +1781,18 @@ bool compute_cycle_separating_direction(
     // If center is very close to origin, normals span all directions - no separation
     if (center_len < eps) {
         if (trace) {
-            DEBUG_PRINT("[DEL-SEP-DIR] v=" << v0->info().metadata.id.legacy_value()
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SEP-DIR] v="
+                        << v0->info().metadata.id.legacy_value()
                         << " facets=" << cycle_facets.size()
                         << " used=" << normals_as_points.size()
                         << " circumcenter_across=" << circumcenter_across_count
                         << "/" << normals_as_points.size()
-                        << " flip_normals=" << (flip_normals_for_cycle ? "YES" : "NO")
+                        << " flip_normals="
+                        << (flip_normals_for_cycle ? "YES" : "NO")
                         << " center_len=" << center_len
-                        << " -> NO_DIRECTION");
+                        << " -> NO_DIRECTION";
+            });
         }
         return false;
     }
@@ -1782,17 +1803,20 @@ bool compute_cycle_separating_direction(
     separation_direction[2] = static_cast<float>(cz / center_len);
 
     if (trace) {
-        DEBUG_PRINT("[DEL-SEP-DIR] v=" << v0->info().metadata.id.legacy_value()
+        vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SEP-DIR] v="
+                    << v0->info().metadata.id.legacy_value()
                     << " facets=" << cycle_facets.size()
                     << " used=" << normals_as_points.size()
                     << " circumcenter_across=" << circumcenter_across_count
                     << "/" << normals_as_points.size()
-                    << " flip_normals=" << (flip_normals_for_cycle ? "YES" : "NO")
-                    << " center_len=" << center_len
-                    << " dir=("
+                    << " flip_normals="
+                    << (flip_normals_for_cycle ? "YES" : "NO")
+                    << " center_len=" << center_len << " dir=("
                     << separation_direction[0] << ","
                     << separation_direction[1] << ","
-                    << separation_direction[2] << ")");
+                    << separation_direction[2] << ")";
+        });
     }
 
     return true;
@@ -1865,7 +1889,8 @@ static bool try_separate_cycle_pair_positions_A(
     const Point& vposA,
     const Point& vposB,
     Point& new_vposA,
-    Point& new_vposB
+    Point& new_vposB,
+    vdc::DiagnosticSink* debug_sink
 ) {
     new_vposA = vposA;
     new_vposB = vposB;
@@ -1875,20 +1900,31 @@ static bool try_separate_cycle_pair_positions_A(
     // First check: do current positions already satisfy bisecting plane separation?
     if (bisecting_plane_separates_cycle_boundaries(cycleA, cycleB, vposA, vposB)) {
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-A] v=" << v0->info().metadata.id.legacy_value()
-                        << " pair(" << cycleA_index << "," << cycleB_index << ") bisect-plane: PASS");
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-A] v="
+                        << v0->info().metadata.id.legacy_value() << " pair("
+                        << cycleA_index << "," << cycleB_index
+                        << ") bisect-plane: PASS";
+            });
         }
         return true;
     }
 
     if (trace) {
-        DEBUG_PRINT("[DEL-SELFI-A] v=" << v0->info().metadata.id.legacy_value()
-                    << " pair(" << cycleA_index << "," << cycleB_index << ") bisect-plane: FAIL");
+        vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SELFI-A] v="
+                    << v0->info().metadata.id.legacy_value() << " pair("
+                    << cycleA_index << "," << cycleB_index
+                    << ") bisect-plane: FAIL";
+        });
 
         const Vector3 normal_raw(vposB, vposA);
         const double len = vec_norm(normal_raw);
         if (len < 1e-12) {
-            DEBUG_PRINT("[DEL-SELFI-A]   reason: |vposA-vposB| ~ 0 (degenerate normal)");
+            vdc_debug::emit_debug(debug_sink, [](std::ostream& message) {
+                message << "[DEL-SELFI-A]   reason: |vposA-vposB| ~ 0 "
+                           "(degenerate normal)";
+            });
         } else {
             const Vector3 normalA = normal_raw / len;
             const Point posC(
@@ -1927,14 +1963,18 @@ static bool try_separate_cycle_pair_positions_A(
                 }
             }
 
-            DEBUG_PRINT("[DEL-SELFI-A]   cycleA boundary halfspace: bad=" << bad_A
-                        << "/" << cycleA.boundary_verts.size()
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-A]   cycleA boundary halfspace: bad="
+                        << bad_A << "/" << cycleA.boundary_verts.size()
                         << ", min_dot=" << min_dot_A
-                        << " at delv=" << min_dot_A_vidx);
-            DEBUG_PRINT("[DEL-SELFI-A]   cycleB boundary halfspace: bad=" << bad_B
-                        << "/" << cycleB.boundary_verts.size()
+                        << " at delv=" << min_dot_A_vidx;
+            });
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-A]   cycleB boundary halfspace: bad="
+                        << bad_B << "/" << cycleB.boundary_verts.size()
                         << ", max_dot=" << max_dot_B
-                        << " at delv=" << max_dot_B_vidx);
+                        << " at delv=" << max_dot_B_vidx;
+            });
         }
     }
 
@@ -1947,8 +1987,14 @@ static bool try_separate_cycle_pair_positions_A(
     const bool sepA = bisecting_plane_separates_cycle_boundaries(cycleA, cycleB, vposA2, vposB);
 
     if (trace) {
-        DEBUG_PRINT("[DEL-SELFI-A]   reflect-B: bisect-plane-after=" << (sepB ? "PASS" : "FAIL"));
-        DEBUG_PRINT("[DEL-SELFI-A]   reflect-A: bisect-plane-after=" << (sepA ? "PASS" : "FAIL"));
+        vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SELFI-A]   reflect-B: bisect-plane-after="
+                    << (sepB ? "PASS" : "FAIL");
+        });
+        vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SELFI-A]   reflect-A: bisect-plane-after="
+                    << (sepA ? "PASS" : "FAIL");
+        });
     }
 
     // Prefer a reflection that makes the bisect-plane separation test pass, but do not
@@ -1975,7 +2021,8 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
     std::vector<Point>* geometric_attempt_positions_out,
     bool use_sep_dir,
     const StrictTetPreservationContext& strict_context,
-    const std::size_t maximum_pairwise_passes
+    const std::size_t maximum_pairwise_passes,
+    vdc::DiagnosticSink* debug_sink
 ) {
     const auto& cycles = v->info().facet_cycles;
     const int num_cycles = static_cast<int>(cycles.size());
@@ -1985,7 +2032,8 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
 
     std::vector<Point> baseline_positions = cycle_isovertices;
     if (apply_dihedral_orientation_gate_to_positions(
-            dt, cell_by_index, v, baseline_positions, strict_context) > 0) {
+            dt, cell_by_index, v, baseline_positions, strict_context,
+            debug_sink) > 0) {
         cycle_isovertices = baseline_positions;
     }
 
@@ -2025,7 +2073,8 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
             CandidateA2 cand;
             cand.positions = std::move(positions);
             (void)apply_dihedral_orientation_gate_to_positions(
-                dt, cell_by_index, v, cand.positions, strict_context);
+                dt, cell_by_index, v, cand.positions, strict_context,
+                debug_sink);
             cand.label = label;
             cand.move2 = 0.0;
             for (size_t i = 0; i < cand.positions.size() && i < baseline_positions.size(); ++i) {
@@ -2093,11 +2142,13 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
 
 	            if (!st[0].has_foldover_edge) {
 	                st[0].has_sep_dir = compute_cycle_separating_direction(
-	                    v, cycles[0], cell_by_index, dt, 0, st[0].sep_dir);
+	                    v, cycles[0], cell_by_index, dt, 0, st[0].sep_dir,
+	                    "", debug_sink);
 	            }
 	            if (!st[1].has_foldover_edge) {
 	                st[1].has_sep_dir = compute_cycle_separating_direction(
-	                    v, cycles[1], cell_by_index, dt, 1, st[1].sep_dir);
+	                    v, cycles[1], cell_by_index, dt, 1, st[1].sep_dir,
+	                    "", debug_sink);
 	            }
 
 	            // Keep the same per-cycle radius convention as existing sep-dir candidates.
@@ -2115,15 +2166,22 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
 	                static_cast<int>(st[0].has_foldover_edge) + static_cast<int>(st[1].has_foldover_edge);
 
 	            if (trace) {
-	                DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().metadata.id.legacy_value()
-	                            << " sep_dir_precheck: "
-	                            << "c0 foldover=" << (st[0].has_foldover_edge ? "yes" : "no")
-	                            << " candidates_ge4=" << fold_candidates0
-	                            << " has_sep_dir=" << (st[0].has_sep_dir ? "yes" : "no")
-	                            << " | c1 foldover=" << (st[1].has_foldover_edge ? "yes" : "no")
-	                            << " candidates_ge4=" << fold_candidates1
-	                            << " has_sep_dir=" << (st[1].has_sep_dir ? "yes" : "no")
-	                            << " | fold_count=" << fold_count);
+	                vdc_debug::emit_debug(
+	                    debug_sink, [&](std::ostream& message) {
+	                        message << "[DEL-SELFI-A2] v="
+	                                << v->info().metadata.id.legacy_value()
+	                                << " sep_dir_precheck: c0 foldover="
+	                                << (st[0].has_foldover_edge ? "yes" : "no")
+	                                << " candidates_ge4=" << fold_candidates0
+	                                << " has_sep_dir="
+	                                << (st[0].has_sep_dir ? "yes" : "no")
+	                                << " | c1 foldover="
+	                                << (st[1].has_foldover_edge ? "yes" : "no")
+	                                << " candidates_ge4=" << fold_candidates1
+	                                << " has_sep_dir="
+	                                << (st[1].has_sep_dir ? "yes" : "no")
+	                                << " | fold_count=" << fold_count;
+	                    });
 	            }
 
 	            if (fold_count == 2) {
@@ -2174,8 +2232,11 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
         const int baseline_intersections = vdc::cycles::count_self_intersection_pairs(
             v, baseline_positions, dt, cell_by_index);
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().metadata.id.legacy_value()
-                        << " baseline intersections=" << baseline_intersections);
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-A2] v="
+                        << v->info().metadata.id.legacy_value()
+                        << " baseline intersections=" << baseline_intersections;
+            });
         }
 
         CandidateA2* best_resolved = nullptr;
@@ -2191,15 +2252,19 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
             const bool improved =
                 (!resolved) && (baseline_intersections > 0) && (cand.intersections < baseline_intersections);
             if (trace) {
-                DEBUG_PRINT("[DEL-SELFI-A2] v=" << v->info().metadata.id.legacy_value()
-                            << " " << cand.label << ": "
-                            << "bisect-plane-after=" << (bisect_ok ? "PASS" : "FAIL")
-                            << " intersections=" << cand.intersections
-                            << "/" << baseline_intersections
-                            << " "
-                            << (resolved ? "RESOLVED" :
-                                    (improved ? "IMPROVED" : "NO_IMPROVEMENT"))
-                            << " move2=" << cand.move2);
+                vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                    message << "[DEL-SELFI-A2] v="
+                            << v->info().metadata.id.legacy_value() << " "
+                            << cand.label << ": bisect-plane-after="
+                            << (bisect_ok ? "PASS" : "FAIL")
+                            << " intersections=" << cand.intersections << "/"
+                            << baseline_intersections << " "
+                            << (resolved
+                                    ? "RESOLVED"
+                                    : (improved ? "IMPROVED"
+                                                : "NO_IMPROVEMENT"))
+                            << " move2=" << cand.move2;
+                });
             }
             if (!best_any ||
                 cand.intersections < best_any->intersections ||
@@ -2274,7 +2339,8 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
                         cycle_isovertices[static_cast<size_t>(a)],
                         cycle_isovertices[static_cast<size_t>(b)],
                         newA,
-                        newB)) {
+                        newB,
+                        debug_sink)) {
                     continue;
                 }
 
@@ -2302,7 +2368,8 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
     }
 
     // Validation: accept if this resolves all local self-intersections.
-    if (!vdc::cycles::check_self_intersection(v, cycle_isovertices, dt, cell_by_index)) {
+    if (!vdc::cycles::check_self_intersection(
+            v, cycle_isovertices, dt, cell_by_index, true, debug_sink)) {
         if (geometric_attempt_positions_out) {
             *geometric_attempt_positions_out = cycle_isovertices;
         }
@@ -2328,8 +2395,11 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
         const int baseline_intersections = vdc::cycles::count_self_intersection_pairs(
             v, baseline_positions, dt, cell_by_index);
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-A] v=" << v->info().metadata.id.legacy_value()
-                        << " baseline intersections=" << baseline_intersections);
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-A] v="
+                        << v->info().metadata.id.legacy_value()
+                        << " baseline intersections=" << baseline_intersections;
+            });
         }
 
         auto compute_move2 = [&](const std::vector<Point>& pos) -> double {
@@ -2419,7 +2489,8 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
         CandidateAN* best_any = nullptr;
         for (auto& cand : candidates) {
             (void)apply_dihedral_orientation_gate_to_positions(
-                dt, cell_by_index, v, cand.positions, strict_context);
+                dt, cell_by_index, v, cand.positions, strict_context,
+                debug_sink);
             cand.move2 = compute_move2(cand.positions);
             cand.intersections = vdc::cycles::count_self_intersection_pairs(
                 v, cand.positions, dt, cell_by_index);
@@ -2427,14 +2498,18 @@ static ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
             const bool improved =
                 (!resolved) && (baseline_intersections > 0) && (cand.intersections < baseline_intersections);
             if (trace) {
-                DEBUG_PRINT("[DEL-SELFI-A] v=" << v->info().metadata.id.legacy_value()
-                            << " " << cand.label
-                            << ": intersections=" << cand.intersections
-                            << "/" << baseline_intersections
+                vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                    message << "[DEL-SELFI-A] v="
+                            << v->info().metadata.id.legacy_value() << " "
+                            << cand.label << ": intersections="
+                            << cand.intersections << "/" << baseline_intersections
                             << " "
-                            << (resolved ? "RESOLVED" :
-                                    (improved ? "IMPROVED" : "NO_IMPROVEMENT"))
-                            << " move2=" << cand.move2);
+                            << (resolved
+                                    ? "RESOLVED"
+                                    : (improved ? "IMPROVED"
+                                                : "NO_IMPROVEMENT"))
+                            << " move2=" << cand.move2;
+                });
             }
             if (!best_any ||
                 cand.intersections < best_any->intersections ||
@@ -2499,12 +2574,14 @@ ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index,
     std::vector<Point>* geometric_attempt_positions_out,
-    bool use_sep_dir
+    bool use_sep_dir,
+    vdc::DiagnosticSink* debug_sink
 ) {
     StrictTetPreservationContext relaxed_context;
     return try_resolve_multicycle_by_cycle_separation_tests(
         v, cycle_isovertices, dt, cell_by_index,
-        geometric_attempt_positions_out, use_sep_dir, relaxed_context, 6);
+        geometric_attempt_positions_out, use_sep_dir, relaxed_context, 6,
+        debug_sink);
 }
 
 static bool multicycle_is_definitely_separated_by_bisecting_planes(
@@ -2554,7 +2631,8 @@ static ResolutionResult try_resolve_cycle_fan_foldover_at_vertex_cycle(
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index,
     double foldover_sphere_radius,
-    const StrictTetPreservationContext& strict_context
+    const StrictTetPreservationContext& strict_context,
+    vdc::DiagnosticSink* debug_sink
 );
 
 static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
@@ -2578,16 +2656,28 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
     if (multicycle_is_definitely_separated_by_bisecting_planes(
             v, cycle_isovertices, dt, cell_by_index)) {
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
-                        << ": skipped (bisect-plane sufficient condition).");
+            vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-TRACE] Vertex "
+                        << v->info().metadata.id.legacy_value()
+                        << ": skipped (bisect-plane sufficient condition).";
+            });
         }
         return {ResolutionStatus::NOT_NEEDED, ResolutionStrategy::NONE};
     }
 
-    if (!vdc::cycles::check_self_intersection(v, cycle_isovertices, dt, cell_by_index)) {
+    if (!vdc::cycles::check_self_intersection(
+            v,
+            cycle_isovertices,
+            dt,
+            cell_by_index,
+            true,
+            options.debug_sink)) {
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
-                        << ": no self-intersection detected.");
+            vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-TRACE] Vertex "
+                        << v->info().metadata.id.legacy_value()
+                        << ": no self-intersection detected.";
+            });
         }
         return {ResolutionStatus::NOT_NEEDED, ResolutionStrategy::NONE};
     }
@@ -2596,16 +2686,26 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
     const auto witness = vdc::cycles::find_self_intersection_witness(
         v, baseline_positions, dt, cell_by_index);
     if (trace) {
-        DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
-                    << ": detected self-intersection (cycles=" << num_cycles << ").");
+        vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SELFI-TRACE] Vertex "
+                    << v->info().metadata.id.legacy_value()
+                    << ": detected self-intersection (cycles=" << num_cycles
+                    << ").";
+        });
         for (int c = 0; c < num_cycles; ++c) {
             const Point& p = baseline_positions[static_cast<size_t>(c)];
-            DEBUG_PRINT("[DEL-SELFI-TRACE]   baseline[" << c << "]=("
-                        << p.x() << ", " << p.y() << ", " << p.z() << ")");
+            vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-TRACE]   baseline[" << c << "]=("
+                        << p.x() << ", " << p.y() << ", " << p.z() << ")";
+            });
         }
         if (witness) {
-            DEBUG_PRINT("[DEL-SELFI-TRACE]   witness: cycle(" << witness->cycle0 << "," << witness->cycle1
-                        << ") tri(" << witness->tri0 << "," << witness->tri1 << ")");
+            vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-TRACE]   witness: cycle("
+                        << witness->cycle0 << "," << witness->cycle1
+                        << ") tri(" << witness->tri0 << "," << witness->tri1
+                        << ")";
+            });
         }
     }
     vdc_debug::maybe_dump_selfi_cycle_metadata(dt, v, cell_by_index);
@@ -2622,16 +2722,24 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
     if (options.foldover && witness && witness->cycle0 == witness->cycle1) {
         const int fold_cycle = witness->cycle0;
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
+            vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-TRACE] Vertex "
+                        << v->info().metadata.id.legacy_value()
                         << ": within-cycle witness in cycle " << fold_cycle
-                        << " -> attempting deterministic fan foldover resolution.");
+                        << " -> attempting deterministic fan foldover resolution.";
+            });
         }
 
         const ResolutionResult foldover_result = try_resolve_cycle_fan_foldover_at_vertex_cycle(
-            v, fold_cycle, cycle_isovertices, dt, cell_by_index, foldover_sphere_radius, strict_context);
+            v, fold_cycle, cycle_isovertices, dt, cell_by_index,
+            foldover_sphere_radius, strict_context, options.debug_sink);
         if (foldover_result.status == ResolutionStatus::RESOLVED) {
-            DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().metadata.id.legacy_value()
-                        << " resolved by deterministic fan foldover (cycles=" << num_cycles << ").");
+            vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI] Vertex "
+                        << v->info().metadata.id.legacy_value()
+                        << " resolved by deterministic fan foldover (cycles="
+                        << num_cycles << ").";
+            });
             vdc_debug::maybe_dump_selfi_stage(dt, v, cycle_isovertices, cell_by_index, "fan");
             return foldover_result;
         }
@@ -2650,39 +2758,60 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
             &geometric_attempt_positions,
             options.use_sep_dir,
             strict_context,
-            options.maximum_pairwise_passes);
+            options.maximum_pairwise_passes,
+            options.debug_sink);
     if (separation_result.status == ResolutionStatus::RESOLVED) {
-        DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().metadata.id.legacy_value()
-                    << " resolved by geometric separation (cycles=" << num_cycles << ").");
+        vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SELFI] Vertex "
+                    << v->info().metadata.id.legacy_value()
+                    << " resolved by geometric separation (cycles=" << num_cycles
+                    << ").";
+        });
         if (trace) {
             for (int c = 0; c < num_cycles; ++c) {
                 const Point& p = cycle_isovertices[static_cast<size_t>(c)];
-                DEBUG_PRINT("[DEL-SELFI-TRACE]   geometric[" << c << "]=("
-                            << p.x() << ", " << p.y() << ", " << p.z() << ")");
+                vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                    message << "[DEL-SELFI-TRACE]   geometric[" << c
+                            << "]=(" << p.x() << ", " << p.y() << ", "
+                            << p.z() << ")";
+                });
             }
             if (const auto w = vdc::cycles::find_self_intersection_witness(
                     v, cycle_isovertices, dt, cell_by_index)) {
-                DEBUG_PRINT("[DEL-SELFI-TRACE]   geometric witness: cycle(" << w->cycle0 << "," << w->cycle1
-                            << ") tri(" << w->tri0 << "," << w->tri1 << ")");
+                vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                    message << "[DEL-SELFI-TRACE]   geometric witness: cycle("
+                            << w->cycle0 << "," << w->cycle1 << ") tri("
+                            << w->tri0 << "," << w->tri1 << ")";
+                });
             }
         }
         vdc_debug::maybe_dump_selfi_stage(dt, v, cycle_isovertices, cell_by_index, "A");
         return separation_result;
     }
     if (trace) {
-        DEBUG_PRINT("[DEL-SELFI-TRACE] Vertex " << v->info().metadata.id.legacy_value()
-                    << ": geometric separation failed.");
+        vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SELFI-TRACE] Vertex "
+                    << v->info().metadata.id.legacy_value()
+                    << ": geometric separation failed.";
+        });
         if (const auto w = vdc::cycles::find_self_intersection_witness(
                 v, cycle_isovertices, dt, cell_by_index)) {
-            DEBUG_PRINT("[DEL-SELFI-TRACE]   geometric witness: cycle(" << w->cycle0 << "," << w->cycle1
-                        << ") tri(" << w->tri0 << "," << w->tri1 << ")");
+            vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-TRACE]   geometric witness: cycle("
+                        << w->cycle0 << "," << w->cycle1 << ") tri("
+                        << w->tri0 << "," << w->tri1 << ")";
+            });
         }
     }
     vdc_debug::maybe_dump_selfi_stage(dt, v, cycle_isovertices, cell_by_index, "A");
 
     if (trace || vdc_debug::log_unresolved_A_vertices()) {
-        DEBUG_PRINT("[DEL-SELFI] Vertex " << v->info().metadata.id.legacy_value()
-                    << " unresolved by A-separation (cycles=" << num_cycles << ").");
+        vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SELFI] Vertex "
+                    << v->info().metadata.id.legacy_value()
+                    << " unresolved by A-separation (cycles=" << num_cycles
+                    << ").";
+        });
     }
 
     // -multi_isov_trace: dump the first time this vertex fails locally
@@ -2698,7 +2827,13 @@ static ResolutionResult resolve_multicycle_self_intersection_at_vertex(
 
             // Also dump the deterministic A-mode candidate set for the active strategy.
             vdc_debug::dump_multi_isov_trace_case(
-                out_dir, v, baseline_positions, dt, cell_by_index, options.use_sep_dir);
+                out_dir,
+                v,
+                baseline_positions,
+                dt,
+                cell_by_index,
+                options.use_sep_dir,
+                options.debug_sink);
 
             // Match the historical "simple_multi_failures" trace format: baseline + attempt.
             // (baseline is already emitted by vdc_debug::dump_multi_isov_trace_case.)
@@ -2967,7 +3102,9 @@ std::size_t resolve_multicycle_self_intersections(
                 const std::vector<Point> isovertices_before = isovertices;
 
                 const ResolutionResult result = try_resolve_cycle_fan_foldover_at_vertex_cycle(
-                    vh, /*cycle_idx=*/0, isovertices, dt, cell_by_index, foldover_sphere_radius, strict_context);
+                    vh, /*cycle_idx=*/0, isovertices, dt, cell_by_index,
+                    foldover_sphere_radius, strict_context,
+                    options.debug_sink);
 
                 update_resolution_stats(result, stats, any_changed,
                     boundary_foldover_detected, boundary_foldover_resolved,
@@ -3004,11 +3141,13 @@ std::size_t resolve_multicycle_self_intersections(
         stats.self_intersection_resolved += pass_resolved;
 
         if (pass_detected > 0) {
-            DEBUG_PRINT("[DEL-SELFI] Stage2 pass " << (pass + 1) << "/"
+            vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI] Stage2 pass " << (pass + 1) << "/"
                         << options.maximum_stabilization_passes
                         << ": detected=" << pass_detected
                         << ", resolved=" << pass_resolved
-                        << ", unresolved=" << pass_unresolved);
+                        << ", unresolved=" << pass_unresolved;
+            });
         }
 
         if (observer != nullptr) {
@@ -3077,7 +3216,8 @@ static ResolutionResult try_resolve_cycle_fan_foldover_at_vertex_cycle(
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index,
     double foldover_sphere_radius,
-    const StrictTetPreservationContext& strict_context
+    const StrictTetPreservationContext& strict_context,
+    vdc::DiagnosticSink* debug_sink
 ) {
     const auto& cycles = v->info().facet_cycles;
     if (cycle_idx < 0 || cycle_idx >= static_cast<int>(cycles.size())) {
@@ -3224,15 +3364,19 @@ static ResolutionResult try_resolve_cycle_fan_foldover_at_vertex_cycle(
         const bool within_ok = !cycle_fan_has_within_cycle_intersection(
             dt, v, cycle_idx, cand, cell_by_index);
         if (trace) {
-            DEBUG_PRINT("[DEL-SELFI-FAN] v=" << v->info().metadata.id.legacy_value()
-                        << " cycle=" << cycle_idx
-                        << " " << dir_label
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI-FAN] v="
+                        << v->info().metadata.id.legacy_value()
+                        << " cycle=" << cycle_idx << " " << dir_label
                         << " sign=" << (sign > 0.0 ? "+" : "-")
                         << " r=" << r
                         << ": within_ok=" << (within_ok ? "YES" : "NO")
-                        << " dir=(" << dir.x() << "," << dir.y() << "," << dir.z() << ")"
-                        << " baseline=(" << baseline_p.x() << "," << baseline_p.y() << "," << baseline_p.z() << ")"
-                        << " cand=(" << cand.x() << "," << cand.y() << "," << cand.z() << ")");
+                        << " dir=(" << dir.x() << "," << dir.y() << ","
+                        << dir.z() << ") baseline=(" << baseline_p.x() << ","
+                        << baseline_p.y() << "," << baseline_p.z() << ")"
+                        << " cand=(" << cand.x() << "," << cand.y() << ","
+                        << cand.z() << ")";
+            });
         }
         if (!within_ok) {
             return std::nullopt;
@@ -3241,7 +3385,8 @@ static ResolutionResult try_resolve_cycle_fan_foldover_at_vertex_cycle(
         cycle_isovertices = baseline_positions;
         cycle_isovertices[static_cast<size_t>(cycle_idx)] = cand;
         const bool all_ok =
-            !vdc::cycles::check_self_intersection(v, cycle_isovertices, dt, cell_by_index);
+            !vdc::cycles::check_self_intersection(
+                v, cycle_isovertices, dt, cell_by_index, true, debug_sink);
         return ResolutionResult{
             all_ok ? ResolutionStatus::RESOLVED : ResolutionStatus::UNRESOLVED,
             ResolutionStrategy::GEOMETRIC_SEPARATION};

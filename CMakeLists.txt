@@ -28,9 +28,22 @@ set(TEEM_ROOT "" CACHE PATH "Optional Teem installation prefix")
 include(VdcCompilerOptions)
 find_package(CGAL REQUIRED COMPONENTS Core)
 
-add_library(vdc_core STATIC src/grid/scalar_grid.cpp)
+add_library(vdc_core STATIC
+  src/core/diagnostics.cpp
+  src/core/metrics.cpp
+  src/grid/scalar_grid.cpp
+)
 target_include_directories(vdc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 vdc_configure_target(vdc_core)
+
+add_library(vdc_cli STATIC src/cli/command_line.cpp)
+target_include_directories(vdc_cli
+  PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_link_libraries(vdc_cli PUBLIC vdc_core)
+vdc_configure_target(vdc_cli)
 
 add_library(vdc_geometry STATIC src/geometry/triangle_intersection.cpp)
 target_include_directories(vdc_geometry PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -64,10 +77,7 @@ if(VDC_BUILD_EXTRACTOR)
   # Transitional target retained while the remaining CGAL-backed stages move
   # behind the public extraction API.
   add_library(vdc_legacy_pipeline STATIC
-    src/core/vdc_commandline.cpp
     src/core/vdc_utilities.cpp
-    src/core/vdc_stats.cpp
-    src/core/vdc_timing.cpp
     src/vdc_debug.cpp
     src/processing/vdc_grid.cpp
     src/processing/vdc_func_delaunay.cpp
@@ -88,8 +98,17 @@ if(VDC_BUILD_EXTRACTOR)
   target_link_libraries(vdc_legacy_pipeline PUBLIC vdc_pipeline)
   vdc_configure_target(vdc_legacy_pipeline)
 
-  add_executable(vdc-del src/vdc_del_main.cpp)
-  target_link_libraries(vdc-del PRIVATE vdc_legacy_pipeline vdc_io)
+  add_library(vdc_extraction STATIC src/processing/extraction.cpp)
+  target_include_directories(vdc_extraction
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_link_libraries(vdc_extraction PUBLIC vdc_legacy_pipeline)
+  vdc_configure_target(vdc_extraction)
+
+  add_executable(vdc-del src/app/vdc_del_main.cpp)
+  target_include_directories(vdc-del PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_link_libraries(vdc-del PRIVATE vdc_cli vdc_extraction vdc_io)
   vdc_configure_target(vdc-del)
 endif()
 

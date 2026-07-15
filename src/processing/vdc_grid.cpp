@@ -1,9 +1,9 @@
 #include "processing/vdc_grid.h"
-#include "core/vdc_timing.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -203,10 +203,16 @@ bool boundary_crosses_isovalue(const vdc::ScalarGrid& grid, float isovalue)
 
 
 // Supersample grid
-vdc::ScalarGrid supersample_grid(const vdc::ScalarGrid &grid, int n)
+vdc::ScalarGrid supersample_grid(
+    const vdc::ScalarGrid &grid,
+    int n,
+    vdc::PipelineMetrics *metrics)
 {
-    TimingStats& timer = TimingStats::getInstance();
-    timer.startTimer("Supersample", "1. Load Data and Grid Formation");
+    std::optional<vdc::ScopedNamedTimer> timer;
+    if (metrics != nullptr) {
+        timer.emplace(metrics->measure_named(
+            "Supersample", "1. Load Data and Grid Formation"));
+    }
 
     int nx2 = supersampled_axis_count(grid.shape().sample_counts[0], n);
     int ny2 = supersampled_axis_count(grid.shape().sample_counts[1], n);
@@ -241,8 +247,6 @@ vdc::ScalarGrid supersample_grid(const vdc::ScalarGrid &grid, int n)
             }
         }
     }
-
-    timer.stopTimer("Supersample", "1. Load Data and Grid Formation");
 
     return new_grid;
 }

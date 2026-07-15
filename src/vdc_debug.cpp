@@ -1,7 +1,7 @@
 #include "vdc_debug.h"
 
-#include "core/vdc_commandline.h"
 #include "cycles/cycle_resolution.h"
+#include "cycles/cycle_types.h"
 #include "cycles/cycle_validation.h"
 #include "geometry/triangle_intersection.h"
 #include "processing/vdc_del_cycles.h"
@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -23,61 +24,10 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-
-bool debug = false;
-bool indicator = true;
-
-void print_cell(Delaunay::Cell c)
-{
-    using namespace std;
-
-    cerr << "Cell: [";
-    for (int i = 0; i < 4; i++)
-    {
-        cerr << "(" << c.vertex(i)->point() << ")";
-        if (i < 3)
-        {
-            cerr << ",";
-        }
-    }
-    cerr << "]" << endl;
-}
-
-void print_facet(Facet f)
-{
-    int iFacet = f.second;
-    int d1, d2, d3;
-    d1 = (iFacet + 1) % 4;
-    d2 = (iFacet + 2) % 4;
-    d3 = (iFacet + 3) % 4;
-
-    Cell_handle c = f.first;
-
-    std::cout << "Facet: " << c->vertex(d1)->point() << ", "
-              << c->vertex(d2)->point() << ", "
-              << c->vertex(d3)->point() << std::endl;
-    std::cout << "ifacet: " << iFacet << std::endl;
-}
-
-void write_dummy_points(vdc::ScalarGrid &grid, std::vector<Point> dummy_points)
-{
-    std::ofstream ofs("dummy_points.csv");
-    ofs << grid_sample_count(grid, 0) << ","
-        << grid_sample_count(grid, 1) << ","
-        << grid_sample_count(grid, 2) << ","
-        << grid_physical_spacing(grid, 0) << ","
-        << grid_physical_spacing(grid, 1) << ","
-        << grid_physical_spacing(grid, 2) << "\n";
-    ofs << "x,y,z\n";
-    for (const auto &p : dummy_points)
-    {
-        ofs << p.x() << "," << p.y() << "," << p.z() << "\n";
-    }
-    ofs.close();
-}
 
 namespace {
 
@@ -97,26 +47,27 @@ std::string format_float_for_path(float v) {
     return s;
 }
 
-std::string trace_config_tag(const VdcParam& param) {
+std::string trace_config_tag(const vdc_debug::DumpOptions& options) {
     std::vector<std::string> parts;
 
-    if (param.supersample) {
-        parts.push_back("sup" + std::to_string(param.supersample_r));
+    if (options.supersampling_requested) {
+        parts.push_back("sup" + std::to_string(options.supersample_factor));
     }
 
-    if (param.sep) {
+    if (options.legacy_separation_enabled) {
         std::ostringstream ss;
-        ss << "sep" << param.sep_split << "_dist" << param.sep_dist;
+        ss << "sep" << options.legacy_separation_splits << "_dist"
+           << options.legacy_separation_distance;
         parts.push_back(ss.str());
     }
 
-    if (!param.multi_isov) {
+    if (!options.multiple_isovertices) {
         parts.push_back("single_isov");
     }
-    if (param.position_delv_on_isov) {
+    if (options.position_sites_on_isosurface) {
         parts.push_back("delv_on_isov");
     }
-    if (!param.mod_cyc) {
+    if (!options.cycle_repair_enabled) {
         parts.push_back("no_modcyc");
     }
 
@@ -221,6 +172,22 @@ Vertex_handle find_vertex_by_index(const Delaunay& dt, int idx) {
 
 namespace vdc_debug {
 
+void emit_raw(
+    vdc::DiagnosticSink* sink,
+    const vdc::DiagnosticSeverity severity,
+    const char* code,
+    std::string message)
+{
+    if (sink == nullptr) {
+        return;
+    }
+    sink->report(vdc::Diagnostic{
+        severity,
+        code != nullptr ? code : "debug.raw.stderr",
+        std::move(message),
+        {}});
+}
+
 void dump_site_selection_json(
     const std::filesystem::path& path,
     const vdc::ScalarGrid& grid,
@@ -228,12 +195,18 @@ void dump_site_selection_json(
     int sep_dist,
     int sep_split,
     const std::vector<Cube>& pre_sep,
-    const std::vector<Cube>& post_sep
+    const std::vector<Cube>& post_sep,
+    vdc::DiagnosticSink* output_sink
 ) {
     ensure_parent_dir_exists(path);
     std::ofstream out(path);
     if (!out) {
-        std::cerr << "Warning: failed to write JSON: " << path << "\n";
+        emit_output_stderr(
+            output_sink,
+            vdc::DiagnosticSeverity::Warning,
+            [&](std::ostream& message) {
+                message << "Warning: failed to write JSON: " << path;
+            });
         return;
     }
 
@@ -277,13 +250,19 @@ void dump_site_selection_json(
 
 void dump_isosurface_facet_example_json(
     const std::filesystem::path& path,
-    const VdcParam& param,
-    const Delaunay& dt
+    const DumpOptions& options,
+    const Delaunay& dt,
+    vdc::DiagnosticSink* output_sink
 ) {
     ensure_parent_dir_exists(path);
     std::ofstream out(path);
     if (!out) {
-        std::cerr << "Warning: failed to write JSON: " << path << "\n";
+        emit_output_stderr(
+            output_sink,
+            vdc::DiagnosticSeverity::Warning,
+            [&](std::ostream& message) {
+                message << "Warning: failed to write JSON: " << path;
+            });
         return;
     }
 
@@ -336,9 +315,9 @@ void dump_isosurface_facet_example_json(
     out << std::setprecision(17);
     out << "{\n";
     out << "  \"dataset\": ";
-    json_write_string(out, param.file_path);
+    json_write_string(out, options.input_path);
     out << ",\n";
-    out << "  \"isovalue\": " << static_cast<double>(param.isovalue) << ",\n";
+    out << "  \"isovalue\": " << static_cast<double>(options.isovalue) << ",\n";
 
     if (pos_cell_it == dt.finite_cells_end() || neg_cell == Cell_handle() || pos_facet_idx < 0 || neg_facet_idx < 0) {
         out << "  \"error\": \"No suitable interior isosurface facet found (dummy-free).\"\n";
@@ -381,7 +360,7 @@ void dump_isosurface_facet_example_json(
     const Point cB = neg_cell->info().circumcenter_point();
     const double sA = static_cast<double>(pos_cell_it->info().metadata.circumcenter_scalar);
     const double sB = static_cast<double>(neg_cell->info().metadata.circumcenter_scalar);
-    const double sigma = static_cast<double>(param.isovalue);
+    const double sigma = static_cast<double>(options.isovalue);
 
     // Interpolate along Voronoi edge to isovalue.
     Point q = cA;
@@ -439,21 +418,27 @@ void dump_isosurface_facet_example_json(
 
 void dump_multicycle_vertex_example_json(
     const std::filesystem::path& path,
-    const VdcParam& param,
-    const Delaunay& dt
+    const DumpOptions& options,
+    const Delaunay& dt,
+    vdc::DiagnosticSink* output_sink
 ) {
     ensure_parent_dir_exists(path);
     std::ofstream out(path);
     if (!out) {
-        std::cerr << "Warning: failed to write JSON: " << path << "\n";
+        emit_output_stderr(
+            output_sink,
+            vdc::DiagnosticSeverity::Warning,
+            [&](std::ostream& message) {
+                message << "Warning: failed to write JSON: " << path;
+            });
         return;
     }
 
     const std::vector<Cell_handle> cell_by_index = build_cell_index_vector_local(dt);
 
     Vertex_handle v;
-    if (param.dump_multicycle_vertex >= 0) {
-        v = find_vertex_by_index(dt, param.dump_multicycle_vertex);
+    if (options.multicycle_vertex_index >= 0) {
+        v = find_vertex_by_index(dt, options.multicycle_vertex_index);
     }
     if (v == Vertex_handle()) {
         // Pick a small, clean example: prefer exactly 2 cycles and fewer facets.
@@ -486,9 +471,9 @@ void dump_multicycle_vertex_example_json(
     out << std::setprecision(17);
     out << "{\n";
     out << "  \"dataset\": ";
-    json_write_string(out, param.file_path);
+    json_write_string(out, options.input_path);
     out << ",\n";
-    out << "  \"isovalue\": " << static_cast<double>(param.isovalue) << ",\n";
+    out << "  \"isovalue\": " << static_cast<double>(options.isovalue) << ",\n";
 
     if (v == Vertex_handle()) {
         out << "  \"error\": \"No multi-cycle vertex found.\"\n";
@@ -771,7 +756,7 @@ void dump_multicycle_vertex_example_json(
             const Point b = nbr->info().circumcenter_point();
             const double sa = static_cast<double>(cell->info().metadata.circumcenter_scalar);
             const double sb = static_cast<double>(nbr->info().metadata.circumcenter_scalar);
-            const double sigma = static_cast<double>(param.isovalue);
+            const double sigma = static_cast<double>(options.isovalue);
             if (sa == sb) {
                 continue;
             }
@@ -904,7 +889,8 @@ void write_delv_off(
     bool has_bbox,
     const double* bbox_min,
     const double* bbox_max,
-    const std::array<double, 3>& vertex_scale
+    const std::array<double, 3>& vertex_scale,
+    vdc::DiagnosticSink* output_sink
 ) {
     auto scaled_coords = [&](const Point& p) -> std::array<double, 3> {
         return {
@@ -961,7 +947,13 @@ void write_delv_off(
 
     std::ofstream out(filename);
     if (!out) {
-        std::cerr << "Error: Failed to open " << filename << " for writing.\n";
+        emit_output_stderr(
+            output_sink,
+            vdc::DiagnosticSeverity::Error,
+            [&](std::ostream& message) {
+                message << "Error: Failed to open " << filename
+                        << " for writing.";
+            });
         return;
     }
 
@@ -976,12 +968,14 @@ void write_delv_off(
         out << "3 " << f[0] << " " << f[1] << " " << f[2] << "\n";
     }
 
-    std::cout << "Wrote Delaunay triangulation to: " << filename << " ("
-              << vertices.size() << " vertices, " << facets.size() << " facets)";
-    if (has_bbox) {
-        std::cout << " [cropped to bbox]";
-    }
-    std::cout << "\n";
+    emit_output_stdout(output_sink, [&](std::ostream& message) {
+        message << "Wrote Delaunay triangulation to: " << filename << " ("
+                << vertices.size() << " vertices, " << facets.size()
+                << " facets)";
+        if (has_bbox) {
+            message << " [cropped to bbox]";
+        }
+    });
 }
 
 void dump_duplicate_isovertex_positions(
@@ -1074,7 +1068,8 @@ void dump_duplicate_isovertex_positions(
 
 void dump_isovertex_map_txt(
     const std::filesystem::path& path,
-    const DelaunayIsosurface& iso_surface
+    const DelaunayIsosurface& iso_surface,
+    vdc::DiagnosticSink* output_sink
 ) {
     if (path.empty()) {
         return;
@@ -1083,7 +1078,12 @@ void dump_isovertex_map_txt(
     ensure_parent_dir_exists(path);
     std::ofstream out(path);
     if (!out) {
-        std::cerr << "Warning: failed to write isovertex map: " << path << "\n";
+        emit_output_stderr(
+            output_sink,
+            vdc::DiagnosticSeverity::Warning,
+            [&](std::ostream& message) {
+                message << "Warning: failed to write isovertex map: " << path;
+            });
         return;
     }
 
@@ -1104,7 +1104,11 @@ void dump_isovertex_map_txt(
     }
 }
 
-std::string prepare_multi_isov_trace_dir(const char* argv0, const VdcParam& param) {
+std::string prepare_multi_isov_trace_dir(
+    const char* argv0,
+    const DumpOptions& options,
+    vdc::DiagnosticSink* output_sink)
+{
     std::filesystem::path repo_root;
     if (std::getenv("VDC_REGRESSION_RUN") != nullptr) {
         repo_root = std::filesystem::current_path();
@@ -1128,10 +1132,10 @@ std::string prepare_multi_isov_trace_dir(const char* argv0, const VdcParam& para
     }
 
     const std::filesystem::path base = repo_root / "simple_multi_failures_trace";
-    const std::filesystem::path input_path(param.file_path);
+    const std::filesystem::path input_path(options.input_path);
     const std::string dataset = input_path.stem().string().empty() ? "dataset" : input_path.stem().string();
-    const std::string iso = format_float_for_path(param.isovalue);
-    const std::string cfg = trace_config_tag(param);
+    const std::string iso = format_float_for_path(options.isovalue);
+    const std::string cfg = trace_config_tag(options);
     const std::filesystem::path dir = base / dataset / ("iso" + iso + "_" + cfg);
 
     {
@@ -1144,14 +1148,193 @@ std::string prepare_multi_isov_trace_dir(const char* argv0, const VdcParam& para
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (ec) {
-        std::cerr << "[DEL-SELFI-TRACE] Warning: failed to create directory: " << dir
-                  << " (" << ec.message() << ")\n";
+        emit_output_stderr(
+            output_sink,
+            vdc::DiagnosticSeverity::Warning,
+            [&](std::ostream& message) {
+                message << "[DEL-SELFI-TRACE] Warning: failed to create directory: "
+                        << dir << " (" << ec.message() << ")";
+            });
         return "";
     }
 
-    std::cerr << "[DEL-SELFI-TRACE] Dumping multi-isov trace under: " << dir.string()
-              << " (subdirs: local/, final/)\n";
+    emit_output_stderr(
+        output_sink,
+        vdc::DiagnosticSeverity::Info,
+        [&](std::ostream& message) {
+            message << "[DEL-SELFI-TRACE] Dumping multi-isov trace under: "
+                    << dir.string() << " (subdirs: local/, final/)";
+        });
     return dir.string();
+}
+
+bool cycle_topology_snapshot_requested() noexcept
+{
+    const char* directory = std::getenv("VDC_CYCLE_SNAPSHOT_DIR");
+    return directory != nullptr && *directory != '\0';
+}
+
+bool zero_cycle_repair_budget_requested()
+{
+    const char* test_value = std::getenv("VDC_TEST_CYCLE_REPAIR_ZERO_BUDGET");
+    return cycle_topology_snapshot_requested() && test_value != nullptr &&
+           std::string(test_value) == "1";
+}
+
+void dump_cycle_topology_snapshot(
+    const Delaunay& triangulation,
+    const vdc::cycles::CycleTopology& topology,
+    const std::string& stage)
+{
+    const char* directory_value = std::getenv("VDC_CYCLE_SNAPSHOT_DIR");
+    if (directory_value == nullptr || *directory_value == '\0') {
+        return;
+    }
+
+    const std::filesystem::path directory(directory_value);
+    std::error_code directory_error;
+    std::filesystem::create_directories(directory, directory_error);
+    if (directory_error) {
+        return;
+    }
+    std::ofstream output(directory / (stage + ".json"));
+    if (!output) {
+        return;
+    }
+
+    std::vector<Vertex_handle> vertices;
+    for (auto vertex = triangulation.finite_vertices_begin();
+         vertex != triangulation.finite_vertices_end(); ++vertex) {
+        if (vertex->info().active && !vertex->info().is_dummy()) {
+            vertices.push_back(vertex);
+        }
+    }
+    std::sort(
+        vertices.begin(),
+        vertices.end(),
+        [](Vertex_handle first, Vertex_handle second) {
+            return first->info().metadata.id.value <
+                   second->info().metadata.id.value;
+        });
+
+    struct AssignmentSnapshot {
+        int cell = -1;
+        int facet = -1;
+        int slot = -1;
+        int vertex = -1;
+        int cycle = -1;
+    };
+    std::vector<AssignmentSnapshot> assignments;
+    for (auto cell = triangulation.finite_cells_begin();
+         cell != triangulation.finite_cells_end(); ++cell) {
+        for (int facet = 0; facet < 4; ++facet) {
+            if (!cell->info().metadata.isosurface_facets[facet]) {
+                continue;
+            }
+            for (int slot = 0; slot < 3; ++slot) {
+                const int local_vertex = (facet + 1 + slot) % 4;
+                const vdc::cycles::FacetVertexKey key{
+                    vdc::cycles::FacetKey{
+                        cell->info().metadata.id,
+                        static_cast<std::uint8_t>(facet)},
+                    static_cast<std::uint8_t>(slot)};
+                const vdc::cycles::CycleAssignment* assignment =
+                    topology.assignment(key);
+                assignments.push_back(AssignmentSnapshot{
+                    cell->info().metadata.id.legacy_value(),
+                    facet,
+                    slot,
+                    cell->vertex(local_vertex)
+                        ->info()
+                        .metadata.id.legacy_value(),
+                    assignment == nullptr
+                        ? -1
+                        : assignment->cycle.legacy_value()});
+            }
+        }
+    }
+    std::sort(
+        assignments.begin(),
+        assignments.end(),
+        [](const auto& first, const auto& second) {
+            return std::tie(first.cell, first.facet, first.slot) <
+                   std::tie(second.cell, second.facet, second.slot);
+        });
+
+    output << "{\n  \"stage\": \"" << stage
+           << "\",\n  \"vertices\": [\n";
+    for (std::size_t vertex_index = 0; vertex_index < vertices.size();
+         ++vertex_index) {
+        const Vertex_handle vertex = vertices[vertex_index];
+        output << "    {\"vertex\": "
+               << vertex->info().metadata.id.legacy_value()
+               << ", \"cycles\": [";
+        const auto* cycles = topology.cycles(vertex->info().metadata.id);
+        const std::size_t cycle_count =
+            cycles == nullptr ? 0U : cycles->size();
+        for (std::size_t cycle_index = 0; cycle_index < cycle_count;
+             ++cycle_index) {
+            if (cycle_index != 0U) {
+                output << ", ";
+            }
+            output << "[";
+            for (std::size_t facet_index = 0;
+                 facet_index < (*cycles)[cycle_index].facets.size();
+                 ++facet_index) {
+                if (facet_index != 0U) {
+                    output << ", ";
+                }
+                const auto facet =
+                    (*cycles)[cycle_index].facets[facet_index];
+                output << "[" << facet.cell.legacy_value() << ", "
+                       << static_cast<int>(facet.facet_index) << "]";
+            }
+            output << "]";
+        }
+        output << "]}"
+               << (vertex_index + 1U == vertices.size() ? "\n" : ",\n");
+    }
+    output << "  ],\n  \"assignments\": [\n";
+    for (std::size_t index = 0; index < assignments.size(); ++index) {
+        const AssignmentSnapshot& assignment = assignments[index];
+        output << "    {\"cell\": " << assignment.cell
+               << ", \"facet\": " << assignment.facet
+               << ", \"slot\": " << assignment.slot
+               << ", \"vertex\": " << assignment.vertex
+               << ", \"cycle\": " << assignment.cycle << "}"
+               << (index + 1U == assignments.size() ? "\n" : ",\n");
+    }
+    output << "  ]\n}\n";
+}
+
+void dump_cycle_repair_result(const ModifyCyclesResult& result)
+{
+    if (!zero_cycle_repair_budget_requested()) {
+        return;
+    }
+    const std::filesystem::path directory(
+        std::getenv("VDC_CYCLE_SNAPSHOT_DIR"));
+    std::ofstream output(directory / "repair.json");
+    if (!output) {
+        return;
+    }
+    output << "{\n"
+           << "  \"converged\": "
+           << (result.converged ? "true" : "false") << ",\n"
+           << "  \"flips\": " << result.total_flips << ",\n"
+           << "  \"problematic_edges\": " << result.problematic_edges
+           << ",\n"
+           << "  \"iterations\": " << result.iterations << ",\n"
+           << "  \"rounds\": " << result.rounds << ",\n"
+           << "  \"unresolved_vertices\": [";
+    for (std::size_t index = 0; index < result.unresolved_vertices.size();
+         ++index) {
+        if (index != 0U) {
+            output << ", ";
+        }
+        output << result.unresolved_vertices[index].value;
+    }
+    output << "]\n}\n";
 }
 
 } // namespace vdc_debug
@@ -1164,13 +1347,8 @@ namespace {
 
 using Triangle_3 = K::Triangle_3;
 
-const std::unordered_set<int>& trace_selfi_vertices_internal() {
-    static std::unordered_set<int> traced;
-    static bool initialized = false;
-    if (initialized) {
-        return traced;
-    }
-    initialized = true;
+std::unordered_set<int> trace_selfi_vertices_internal() {
+    std::unordered_set<int> traced;
 
     auto insert_int = [&](const std::string& token) {
         try {
@@ -1761,63 +1939,39 @@ Point reflect_through_center(const Point& center, const Point& p) {
 namespace vdc_debug {
 
 bool trace_selfi_enabled(const int vertex_index) {
-    const auto& traced = trace_selfi_vertices_internal();
+    const auto traced = trace_selfi_vertices_internal();
     return (!traced.empty()) && (traced.find(vertex_index) != traced.end());
 }
 
-const std::string& trace_selfi_dump_dir() {
-    static std::string dir;
-    static bool initialized = false;
-    if (initialized) {
-        return dir;
-    }
-    initialized = true;
+std::string trace_selfi_dump_dir() {
     if (const char* env = std::getenv("VDC_TRACE_SELFI_DUMP_DIR")) {
-        dir = env;
+        return env;
     }
-    return dir;
+    return {};
 }
 
 bool log_unresolved_A_vertices() {
-    static int cached = -1;
-    if (cached >= 0) {
-        return cached != 0;
-    }
     const char* env = std::getenv("VDC_LOG_UNRESOLVED_A");
     if (!env || env[0] == '\0') {
-        cached = 0;
         return false;
     }
-    cached = (std::strcmp(env, "0") == 0) ? 0 : 1;
-    return cached != 0;
+    return std::strcmp(env, "0") != 0;
 }
 
 bool log_selfi_within_cycle_vertices() {
-    static int cached = -1;
-    if (cached >= 0) {
-        return cached != 0;
-    }
     const char* env = std::getenv("VDC_LOG_SELFI_WITHIN");
     if (!env || env[0] == '\0') {
-        cached = 0;
         return false;
     }
-    cached = (std::strcmp(env, "0") == 0) ? 0 : 1;
-    return cached != 0;
+    return std::strcmp(env, "0") != 0;
 }
 
 bool trace_selfi_intersection_details_enabled() {
-    static int cached = -1;
-    if (cached >= 0) {
-        return cached != 0;
-    }
     const char* env = std::getenv("VDC_TRACE_SELFI_INTERSECTION_DETAILS");
     if (!env || env[0] == '\0') {
-        cached = 0;
         return false;
     }
-    cached = (std::strcmp(env, "0") == 0) ? 0 : 1;
-    return cached != 0;
+    return std::strcmp(env, "0") != 0;
 }
 
 void maybe_dump_selfi_stage(
@@ -1999,7 +2153,8 @@ void dump_multi_isov_trace_case(
     const std::vector<Point>& baseline_positions,
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index,
-    bool use_sep_dir
+    bool use_sep_dir,
+    vdc::DiagnosticSink* debug_sink
 ) {
     dump_simple_multi_failure_stage(out_dir, v, baseline_positions, dt, cell_by_index, "baseline");
 
@@ -2071,7 +2226,8 @@ void dump_multi_isov_trace_case(
         std::vector<Point> attempt = baseline_positions;
         std::vector<Point> attempt_out;
         (void)vdc::cycles::try_resolve_multicycle_by_cycle_separation_tests(
-            v, attempt, dt, cell_by_index, &attempt_out, use_sep_dir);
+            v, attempt, dt, cell_by_index, &attempt_out, use_sep_dir,
+            debug_sink);
         if (!attempt_out.empty()) {
             const char* stage = use_sep_dir ? "sep_dir_attempt" : "pairwise_attempt";
             dump_simple_multi_failure_stage(out_dir, v, attempt_out, dt, cell_by_index, stage);
@@ -2118,8 +2274,13 @@ void finalize_multi_isov_trace(
             }
             out << "\n";
         }
-        std::cerr << "[DEL-SELFI-TRACE] Local unresolved vertices dumped: "
-                  << local_unresolved.size() << "\n";
+        emit_output_stderr(
+            options.progress_sink,
+            vdc::DiagnosticSeverity::Info,
+            [&](std::ostream& message) {
+                message << "[DEL-SELFI-TRACE] Local unresolved vertices dumped: "
+                        << local_unresolved.size();
+            });
     }
 
     std::vector<int> final_unresolved;
@@ -2132,12 +2293,19 @@ void finalize_multi_isov_trace(
 
         const auto& isovertices = vh->info().cycle_isovertices;
         if (!vdc::cycles::check_self_intersection(
-                vh, isovertices, dt, cell_by_index)) {
+                vh, isovertices, dt, cell_by_index, true, options.debug_sink)) {
             continue;
         }
 
         final_unresolved.push_back(vh->info().metadata.id.legacy_value());
-        dump_multi_isov_trace_case(final_dir, vh, isovertices, dt, cell_by_index, options.use_sep_dir);
+        dump_multi_isov_trace_case(
+            final_dir,
+            vh,
+            isovertices,
+            dt,
+            cell_by_index,
+            options.use_sep_dir,
+            options.debug_sink);
     }
 
     {
@@ -2151,8 +2319,13 @@ void finalize_multi_isov_trace(
             out << "\n";
         }
     }
-    std::cerr << "[DEL-SELFI-TRACE] Final unresolved vertices: "
-              << final_unresolved.size() << "\n";
+    emit_output_stderr(
+        options.progress_sink,
+        vdc::DiagnosticSeverity::Info,
+        [&](std::ostream& message) {
+            message << "[DEL-SELFI-TRACE] Final unresolved vertices: "
+                    << final_unresolved.size();
+        });
 }
 
 // -------------------------------------------------------------------------

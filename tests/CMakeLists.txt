@@ -22,6 +22,18 @@ vdc_configure_target(vdc-test-scalar-grid)
 add_test(NAME unit.scalar_grid COMMAND vdc-test-scalar-grid)
 set_tests_properties(unit.scalar_grid PROPERTIES LABELS unit)
 
+add_executable(vdc-test-command-line unit/test_command_line.cpp)
+target_link_libraries(vdc-test-command-line PRIVATE vdc_cli Catch2::Catch2WithMain)
+vdc_configure_target(vdc-test-command-line)
+add_test(NAME unit.command_line COMMAND vdc-test-command-line)
+set_tests_properties(unit.command_line PROPERTIES LABELS unit)
+
+add_executable(vdc-test-metrics unit/test_metrics.cpp)
+target_link_libraries(vdc-test-metrics PRIVATE vdc_core Catch2::Catch2WithMain)
+vdc_configure_target(vdc-test-metrics)
+add_test(NAME unit.metrics COMMAND vdc-test-metrics)
+set_tests_properties(unit.metrics PROPERTIES LABELS unit)
+
 add_executable(vdc-test-triangle-intersection test_triangle_intersection.cpp)
 target_link_libraries(vdc-test-triangle-intersection PRIVATE vdc_geometry)
 vdc_configure_target(vdc-test-triangle-intersection)

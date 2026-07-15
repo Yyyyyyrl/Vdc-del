@@ -56,6 +56,8 @@ struct CycleIsovertexOptions {
     double site_sep_dist = 0.0;
     std::size_t maximum_pairwise_passes = 6;
     std::size_t maximum_stabilization_passes = 3;
+    DiagnosticSink* debug_sink = nullptr;
+    DiagnosticSink* progress_sink = nullptr;
 };
 
 //! Structured aggregate returned by the cycle-resolution pipeline.

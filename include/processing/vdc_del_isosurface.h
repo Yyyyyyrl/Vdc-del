@@ -13,6 +13,7 @@
 #include "core/vdc_type.h"
 #include "processing/vdc_grid.h"
 #include "processing/vdc_del_cycles.h"  // For shared types (FacetKey, ResolutionResult, etc.)
+#include "vdc/diagnostics.h"
 #include <unordered_map>
 #include <array>
 
@@ -82,7 +83,8 @@ struct DelaunayIsosurface {
 void compute_cell_circumcenters_and_scalars(
     Delaunay& dt,
     const vdc::ScalarGrid& grid,
-    float isovalue
+    float isovalue,
+    vdc::DiagnosticSink* debug_sink = nullptr
 );
 
 /**
@@ -105,7 +107,8 @@ void compute_cell_circumcenters_and_scalars(
  */
 int flip_cell_signs_for_small_isofacet_dihedral(
     Delaunay& dt,
-    double cos_dihedral_angle_threshold
+    double cos_dihedral_angle_threshold,
+    vdc::DiagnosticSink* debug_sink = nullptr
 );
 
 /**
@@ -116,7 +119,9 @@ int flip_cell_signs_for_small_isofacet_dihedral(
  *
  * @param dt The Delaunay triangulation (must have circumcenters computed first).
  */
-void mark_isosurface_facets(Delaunay& dt);
+void mark_isosurface_facets(
+    Delaunay& dt,
+    vdc::DiagnosticSink* debug_sink = nullptr);
 
 /**
  * @brief Mark active Delaunay vertices.
@@ -125,7 +130,9 @@ void mark_isosurface_facets(Delaunay& dt);
  *
  * @param dt The Delaunay triangulation (must have isosurface facets marked first).
  */
-void mark_active_vertices(Delaunay& dt);
+void mark_active_vertices(
+    Delaunay& dt,
+    vdc::DiagnosticSink* debug_sink = nullptr);
 
 // ============================================================================
 // Cycle Modification
@@ -170,7 +177,9 @@ vdc::Result<ModifyCyclesResult> modify_cycles_pass(
     Delaunay& dt,
     vdc::cycles::CycleTopology& topology,
     const EdgeMatchingStateMap* initial_states = nullptr,
-    const CycleRepairOptions& options = {});
+    const CycleRepairOptions& options = {},
+    vdc::DiagnosticSink* debug_sink = nullptr,
+    vdc::DiagnosticSink* progress_sink = nullptr);
 
 // ============================================================================
 // Triangle Generation
@@ -188,7 +197,8 @@ vdc::Result<ModifyCyclesResult> modify_cycles_pass(
 void generate_isosurface_triangles(
     const Delaunay& dt,
     const vdc::cycles::CycleTopology& topology,
-    DelaunayIsosurface& iso_surface
+    DelaunayIsosurface& iso_surface,
+    vdc::DiagnosticSink* debug_sink = nullptr
 );
 
 #endif // VDC_DEL_ISOSURFACE_H

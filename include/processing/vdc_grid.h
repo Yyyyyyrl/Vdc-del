@@ -4,6 +4,7 @@
 #define VDC_GRID_H
 
 #include "core/vdc_type.h"
+#include "vdc/pipeline_stats.h"
 #include "vdc/scalar_grid.h"
 
 #include <cstdint>
@@ -188,7 +189,10 @@ bool boundary_crosses_isovalue(const vdc::ScalarGrid& grid, float isovalue);
  * @param n The supersampling factor.
  * @return A supersampled `Grid`.
  */
-vdc::ScalarGrid supersample_grid(const vdc::ScalarGrid &grid, int n);
+vdc::ScalarGrid supersample_grid(
+    const vdc::ScalarGrid &grid,
+    int n,
+    vdc::PipelineMetrics *metrics = nullptr);
 
 //! @brief Checks if a cube is active based on its scalar values.
 /*!

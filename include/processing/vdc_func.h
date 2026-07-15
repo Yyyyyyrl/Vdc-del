@@ -9,10 +9,10 @@
 
 #include "core/vdc_type.h"
 #include "core/vdc_utilities.h"
-#include "core/vdc_commandline.h"
-#include "core/vdc_debug.h"
 #include "processing/vdc_grid.h"
 #include "delaunay/delaunay_state.h"
+#include "vdc/pipeline_stats.h"
+#include "vdc/site_selection_options.h"
 
 //! @brief Constructs a Delaunay triangulation from active cube centers and boundary dummy points.
 /*!
@@ -24,17 +24,20 @@
  * @param dt The Delaunay triangulation to populate.
  * @param grid The unified grid containing the scalar field.
  * @param grid_facets Grid facets for generating boundary dummy points.
- * @param vdc_param Parameters controlling the construction.
+ * @param site_options Site-selection options controlling dummy-site insertion.
+ * @param supersample_factor Supersampling factor used for dummy-site spacing.
  * @param activeCubeCenters Centers of active cubes to be inserted as Delaunay vertices.
  */
 vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangulation(
     Delaunay &dt,
     const vdc::ScalarGrid &grid,
     const std::vector<std::vector<GridFacets>> &grid_facets,
-    const VdcParam &vdc_param,
+    const vdc::SiteSelectionOptions &site_options,
+    int supersample_factor,
     const std::vector<Point> &surface_sites,
     const std::vector<Point> &surface_samples,
-    const vdc::delaunay::DelaunayBuildOptions &build_options = {}
+    const vdc::delaunay::DelaunayBuildOptions &build_options = {},
+    vdc::PipelineMetrics *metrics = nullptr
 );
 
 //! @brief Adds dummy points from a facet for Voronoi diagram bounding.

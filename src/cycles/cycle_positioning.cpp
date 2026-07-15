@@ -572,7 +572,8 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
     int supersample_r,
     double site_sep_dist,
     const StrictTetPreservationContext& strict_context,
-    CycleResolutionObserver* observer
+    CycleResolutionObserver* observer,
+    vdc::DiagnosticSink* debug_sink
 ) {
     std::vector<Vertex_handle> multi_cycle_vertices;
 
@@ -705,7 +706,8 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     if (!plan.skip_sep_dir_for_foldover) {
                         plan.sep_dir_attempted = true;
                         plan.has_sep_dir = compute_cycle_separating_direction(
-                            vit, cycles[c], cell_by_index, dt, static_cast<int>(c), plan.sep_dir);
+                            vit, cycles[c], cell_by_index, dt,
+                            static_cast<int>(c), plan.sep_dir, "", debug_sink);
                         plan.sep_dir_found_original = plan.has_sep_dir;
                         std::copy(std::begin(plan.sep_dir), std::end(plan.sep_dir),
                                   std::begin(plan.sep_dir_original));
@@ -727,11 +729,14 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                         InitialCycleDirPlan& plan = plans[c];
                         plan.simplify_attempted = true;
                         const auto simplified = simplify_cycle_facets(
-                            vit, cycles[c], cell_by_index, dt, static_cast<int>(c));
+                            vit, cycles[c], cell_by_index, dt,
+                            static_cast<int>(c), debug_sink);
                         plan.simplified_facet_count = static_cast<int>(simplified.size());
                         if (simplified.size() < cycles[c].size()) {
                             plan.has_sep_dir = compute_cycle_separating_direction(
-                                vit, simplified, cell_by_index, dt, static_cast<int>(c), plan.sep_dir, "_final");
+                                vit, simplified, cell_by_index, dt,
+                                static_cast<int>(c), plan.sep_dir, "_final",
+                                debug_sink);
                             plan.sep_dir_found_simplified = plan.has_sep_dir;
                             std::copy(std::begin(plan.sep_dir), std::end(plan.sep_dir),
                                       std::begin(plan.sep_dir_simplified));
@@ -757,7 +762,8 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                                 vit,
                                 static_cast<int>(c),
                                 strict_context,
-                                move_dir_ptr);
+                                move_dir_ptr,
+                                debug_sink);
                             plan.maxdist = cap.maxdist;
                             plan.acute_dihedral_constraints = cap.acute_dihedral_constraints;
                             plan.strict_preserve_hits = cap.strict_preserve_hits;
@@ -773,22 +779,38 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                             : sphere_radius);
 
                     if (trace_cap) {
-                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().metadata.id.legacy_value()
-                                    << " cycle=" << c
-                                    << " r1=" << sphere_radius
-                                    << " maxdist=" << plan.maxdist
-                                    << " cap_r=" << plan.cap_radius
-                                    << " acute_dihedral=" << plan.acute_dihedral_constraints
-                                    << " strict_keep=" << plan.strict_preserve_hits
-                                    << " strict_skip=" << plan.strict_preserve_rejects
-                                    << " direction_keep=" << plan.direction_keep
-                                    << " direction_skip=" << plan.direction_skip
-                                    << " foldover_candidates_ge4=" << plan.foldover_candidates_ge4
-                                    << " foldover_edge=" << (plan.has_foldover_edge ? "yes" : "no")
-                                    << " has_sep_dir=" << (plan.has_sep_dir ? "yes" : "no")
-                                    << " directional_cap=" << (plan.directional_cap_applied ? "yes" : "no")
-                                    << (plan.skip_sep_dir_for_foldover ? " (skipped_by_foldover)" : "")
-                                    << (move_cap ? (move_cap_strict ? " (strict)" : " (relax)") : " (disabled)"));
+                        vdc_debug::emit_debug(
+                            debug_sink, [&](std::ostream& message) {
+                                message << "[DEL-MOVE-CAP] v="
+                                        << vit->info().metadata.id.legacy_value()
+                                        << " cycle=" << c
+                                        << " r1=" << sphere_radius
+                                        << " maxdist=" << plan.maxdist
+                                        << " cap_r=" << plan.cap_radius
+                                        << " acute_dihedral="
+                                        << plan.acute_dihedral_constraints
+                                        << " strict_keep="
+                                        << plan.strict_preserve_hits
+                                        << " strict_skip="
+                                        << plan.strict_preserve_rejects
+                                        << " direction_keep=" << plan.direction_keep
+                                        << " direction_skip=" << plan.direction_skip
+                                        << " foldover_candidates_ge4="
+                                        << plan.foldover_candidates_ge4
+                                        << " foldover_edge="
+                                        << (plan.has_foldover_edge ? "yes" : "no")
+                                        << " has_sep_dir="
+                                        << (plan.has_sep_dir ? "yes" : "no")
+                                        << " directional_cap="
+                                        << (plan.directional_cap_applied ? "yes" : "no")
+                                        << (plan.skip_sep_dir_for_foldover
+                                                ? " (skipped_by_foldover)"
+                                                : "")
+                                        << (move_cap
+                                                ? (move_cap_strict ? " (strict)"
+                                                                   : " (relax)")
+                                                : " (disabled)");
+                            });
                     }
                 }
 
@@ -844,10 +866,14 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     }
 
                     if (trace_cap) {
-                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().metadata.id.legacy_value()
-                                    << " two-cycle placement: fold_count=" << fold_count
-                                    << " f0=" << (f0 ? "1" : "0")
-                                    << " f1=" << (f1 ? "1" : "0"));
+                        vdc_debug::emit_debug(
+                            debug_sink, [&](std::ostream& message) {
+                                message << "[DEL-MOVE-CAP] v="
+                                        << vit->info().metadata.id.legacy_value()
+                                        << " two-cycle placement: fold_count="
+                                        << fold_count << " f0=" << (f0 ? "1" : "0")
+                                        << " f1=" << (f1 ? "1" : "0");
+                            });
                     }
                 } else {
                     // Existing behavior for >=3 cycles.
@@ -868,9 +894,13 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     if (!plans[c].has_sep_dir &&
                         squared_distance(plans[c].projected, cube_center) <= 1e-24 &&
                         trace_cap) {
-                        DEBUG_PRINT("[DEL-MOVE-CAP] v=" << vit->info().metadata.id.legacy_value()
-                                    << " cycle=" << c
-                                    << " no separating direction; fallback to DelV center");
+                        vdc_debug::emit_debug(
+                            debug_sink, [&](std::ostream& message) {
+                                message << "[DEL-MOVE-CAP] v="
+                                        << vit->info().metadata.id.legacy_value()
+                                        << " cycle=" << c
+                                        << " no separating direction; fallback to DelV center";
+                            });
                     }
                     PhasePosition pre_orientation_gate{};
                     if (observer != nullptr) {
@@ -990,16 +1020,23 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
 // Sub-routine: Report isovertex computation statistics
 // ============================================================================
 
-static void report_isovertex_statistics(const IsovertexComputationStats& stats) {
-    DEBUG_PRINT("[DEL-ISOV] Computed isovertices for "
+static void report_isovertex_statistics(
+    const IsovertexComputationStats& stats,
+    vdc::DiagnosticSink* debug_sink)
+{
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[DEL-ISOV] Computed isovertices for "
                 << stats.single_cycle_count << " single-cycle and "
-                << stats.multi_cycle_count << " multi-cycle vertices");
+                << stats.multi_cycle_count << " multi-cycle vertices";
+    });
 
     if (stats.self_intersection_detected > 0) {
-        DEBUG_PRINT("[DEL-SELFI] Self-intersection stats: "
+        vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+            message << "[DEL-SELFI] Self-intersection stats: "
                     << "detected=" << stats.self_intersection_detected
                     << ", resolved=" << stats.self_intersection_resolved
-                    << ", unresolved=" << stats.self_intersection_unresolved);
+                    << ", unresolved=" << stats.self_intersection_unresolved;
+        });
 
         const int64_t resolved_total = stats.strat_geometric_separation;
         if (resolved_total > 0) {
@@ -1007,9 +1044,14 @@ static void report_isovertex_statistics(const IsovertexComputationStats& stats) 
                 return static_cast<int>((count * 100 + resolved_total / 2) / resolved_total);
             };
 
-            DEBUG_PRINT("[DEL-SELFI] Resolution strategy breakdown:");
-            DEBUG_PRINT("[DEL-SELFI]   geometric_separation: " << stats.strat_geometric_separation
-                        << " (" << pct(stats.strat_geometric_separation) << "%)");
+            vdc_debug::emit_debug(debug_sink, [](std::ostream& message) {
+                message << "[DEL-SELFI] Resolution strategy breakdown:";
+            });
+            vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                message << "[DEL-SELFI]   geometric_separation: "
+                        << stats.strat_geometric_separation << " ("
+                        << pct(stats.strat_geometric_separation) << "%)";
+            });
         }
     }
 }
@@ -1049,7 +1091,9 @@ vdc::cycles::compute_cycle_positions(
     CycleResolutionObserver* observer
 ) {
   try {
-    DEBUG_PRINT("[DEL-ISOV] Computing isovertex positions for cycles...");
+    vdc_debug::emit_debug(options.debug_sink, [](std::ostream& message) {
+        message << "[DEL-ISOV] Computing isovertex positions for cycles...";
+    });
 
     // Build a direct lookup table for efficient cell access by index.
     const std::vector<Cell_handle> cell_by_index =
@@ -1067,8 +1111,10 @@ vdc::cycles::compute_cycle_positions(
     if (strict_context.strict_mode) {
         strict_isosurface_edges = build_isosurface_edge_membership_set(dt);
         strict_context.isosurface_edges = &strict_isosurface_edges;
-        DEBUG_PRINT("[DEL-MOVE-CAP] strict-preserve-edge-set size="
-                    << strict_isosurface_edges.size());
+        vdc_debug::emit_debug(options.debug_sink, [&](std::ostream& message) {
+            message << "[DEL-MOVE-CAP] strict-preserve-edge-set size="
+                    << strict_isosurface_edges.size();
+        });
     }
 
     // Initialize statistics tracking.
@@ -1100,7 +1146,7 @@ vdc::cycles::compute_cycle_positions(
     std::vector<Vertex_handle> multi_cycle_vertices = initialize_cycle_isovertices(
         dt, grid, isovalue, cell_by_index, stats, options.position_multi_isov_on_delv,
         options.move_cap, options.move_cap_strict, options.sep_split, options.supersample_r,
-        options.site_sep_dist, strict_context, observer);
+        options.site_sep_dist, strict_context, observer, options.debug_sink);
 
     if (observer != nullptr) {
         observer->write_stage(dt, Stage::POSITIONING, stats);
@@ -1113,8 +1159,11 @@ vdc::cycles::compute_cycle_positions(
     }
 
     if (options.position_multi_isov_on_delv) {
-        DEBUG_PRINT("[DEL-ISOV] Skipping multi-cycle repositioning (-position_multi_isov_on_delv).");
-        report_isovertex_statistics(stats);
+        vdc_debug::emit_debug(options.debug_sink, [](std::ostream& message) {
+            message << "[DEL-ISOV] Skipping multi-cycle repositioning "
+                       "(-position_multi_isov_on_delv).";
+        });
+        report_isovertex_statistics(stats, options.debug_sink);
         if (observer != nullptr) {
             observer->write_stage(dt, Stage::FINAL, stats);
         }
@@ -1144,7 +1193,7 @@ vdc::cycles::compute_cycle_positions(
     // ========================================================================
     // Report final statistics.
     // ========================================================================
-    report_isovertex_statistics(stats);
+    report_isovertex_statistics(stats, options.debug_sink);
     if (observer != nullptr) {
         observer->write_stage(dt, Stage::FINAL, stats);
     }

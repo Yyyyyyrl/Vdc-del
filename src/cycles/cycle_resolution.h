@@ -7,6 +7,7 @@
 #include "core/vdc_type.h"
 #include "cycles/cycle_resolution_observer.h"
 #include "cycles/cycle_resolution_types.h"
+#include "vdc/diagnostics.h"
 #include "vdc/scalar_grid.h"
 
 #include <cstddef>
@@ -83,7 +84,8 @@ struct CycleFoldoverEdgeInfo {
     Vertex_handle vertex,
     int cycle_index,
     const StrictTetPreservationContext& strict_context,
-    const Vector3* move_direction);
+    const Vector3* move_direction,
+    vdc::DiagnosticSink* debug_sink = nullptr);
 
 [[nodiscard]] bool apply_dihedral_orientation_gate_to_cycle_position(
     const Delaunay& dt,
@@ -105,7 +107,8 @@ struct CycleFoldoverEdgeInfo {
     const std::vector<std::pair<int, int>>& cycle_facets,
     const std::vector<Cell_handle>& cell_by_index,
     const Delaunay& dt,
-    int cycle_index);
+    int cycle_index,
+    vdc::DiagnosticSink* debug_sink = nullptr);
 
 [[nodiscard]] bool compute_cycle_separating_direction(
     Vertex_handle vertex,
@@ -114,7 +117,8 @@ struct CycleFoldoverEdgeInfo {
     const Delaunay& dt,
     int cycle_index,
     float separation_direction[3],
-    const std::string& trace_suffix = "");
+    const std::string& trace_suffix = "",
+    vdc::DiagnosticSink* debug_sink = nullptr);
 
 //! Debug-facing relaxed-context entry point for replaying candidate resolution.
 [[nodiscard]] ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
@@ -123,7 +127,8 @@ struct CycleFoldoverEdgeInfo {
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index,
     std::vector<Point>* geometric_attempt_positions_out,
-    bool use_sep_dir);
+    bool use_sep_dir,
+    vdc::DiagnosticSink* debug_sink = nullptr);
 
 //! Run the active Stage 2 stabilization passes in deterministic legacy order.
 //! Returns the number of passes that were executed.

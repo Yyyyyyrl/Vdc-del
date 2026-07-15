@@ -209,7 +209,8 @@ bool check_self_intersection(
     const std::vector<Point>& cycle_isovertices,
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index,
-    const bool enable_debug_trace)
+    const bool enable_debug_trace,
+    vdc::DiagnosticSink* debug_sink)
 {
     const int vertex_index = vertex->info().metadata.id.legacy_value();
     const bool trace_details =
@@ -236,9 +237,14 @@ bool check_self_intersection(
                 const double dz = cycle_isovertices[first].z() - cycle_isovertices[second].z();
                 if (dx * dx + dy * dy + dz * dz < coincidence_tolerance_squared) {
                     if (trace_details) {
-                        DEBUG_PRINT("[DEL-SELFI-INT] Vertex " << vertex_index
-                                    << " coincident cycle isovertices: (" << first << ","
-                                    << second << ") at " << cycle_isovertices[first]);
+                        vdc_debug::emit_debug(
+                            debug_sink, [&](std::ostream& message) {
+                                message << "[DEL-SELFI-INT] Vertex "
+                                        << vertex_index
+                                        << " coincident cycle isovertices: ("
+                                        << first << "," << second << ") at "
+                                        << cycle_isovertices[first];
+                            });
                     }
                     return true;
                 }

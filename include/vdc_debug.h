@@ -6,33 +6,111 @@
 
 #include "core/vdc_type.h"
 #include "processing/vdc_grid.h"
+#include "vdc/diagnostics.h"
 
 #include <array>
 #include <filesystem>
-#include <iostream>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
-// Global debug flags (kept for compatibility).
-extern bool debug;
-extern bool indicator;
-
-#define DEBUG_PRINT(msg) do { if (debug) { std::cerr << msg << std::endl; } } while(0)
-
-void print_facet(Facet f);
-void print_cell(Delaunay::Cell c);
-void write_dummy_points(vdc::ScalarGrid& grid, std::vector<Point> dummy_points);
-
 struct DelaunayIsosurface;
-struct VdcParam;
 
 namespace vdc::cycles {
 struct CycleIsovertexOptions;
+struct CycleTopology;
 }
 
+struct ModifyCyclesResult;
+
 namespace vdc_debug {
+
+struct DumpOptions {
+    std::string input_path;
+    float isovalue = 0.0F;
+    bool supersampling_requested = false;
+    int supersample_factor = 1;
+    bool legacy_separation_enabled = false;
+    int legacy_separation_distance = 1;
+    int legacy_separation_splits = 0;
+    bool multiple_isovertices = true;
+    bool position_sites_on_isosurface = true;
+    bool cycle_repair_enabled = true;
+    int multicycle_vertex_index = -1;
+};
+
+inline constexpr const char* kDebugRawStderrCode = "debug.raw.stderr";
+inline constexpr const char* kProgressRawStdoutCode = "progress.raw.stdout";
+inline constexpr const char* kOutputRawStdoutCode = "output.raw.stdout";
+inline constexpr const char* kOutputRawStderrCode = "output.raw.stderr";
+
+//! Emit one already-formatted legacy line through a run-owned diagnostic sink.
+void emit_raw(
+    vdc::DiagnosticSink* sink,
+    vdc::DiagnosticSeverity severity,
+    const char* code,
+    std::string message);
+
+template <typename Writer>
+void emit_formatted(
+    vdc::DiagnosticSink* sink,
+    vdc::DiagnosticSeverity severity,
+    const char* code,
+    Writer&& writer)
+{
+    if (sink == nullptr) {
+        return;
+    }
+    std::ostringstream message;
+    std::forward<Writer>(writer)(message);
+    emit_raw(sink, severity, code, message.str());
+}
+
+template <typename Writer>
+void emit_debug(vdc::DiagnosticSink* sink, Writer&& writer)
+{
+    emit_formatted(
+        sink,
+        vdc::DiagnosticSeverity::Info,
+        kDebugRawStderrCode,
+        std::forward<Writer>(writer));
+}
+
+template <typename Writer>
+void emit_progress(vdc::DiagnosticSink* sink, Writer&& writer)
+{
+    emit_formatted(
+        sink,
+        vdc::DiagnosticSeverity::Info,
+        kProgressRawStdoutCode,
+        std::forward<Writer>(writer));
+}
+
+template <typename Writer>
+void emit_output_stdout(vdc::DiagnosticSink* sink, Writer&& writer)
+{
+    emit_formatted(
+        sink,
+        vdc::DiagnosticSeverity::Info,
+        kOutputRawStdoutCode,
+        std::forward<Writer>(writer));
+}
+
+template <typename Writer>
+void emit_output_stderr(
+    vdc::DiagnosticSink* sink,
+    vdc::DiagnosticSeverity severity,
+    Writer&& writer)
+{
+    emit_formatted(
+        sink,
+        severity,
+        kOutputRawStderrCode,
+        std::forward<Writer>(writer));
+}
 
 void dump_site_selection_json(
     const std::filesystem::path& path,
@@ -41,17 +119,20 @@ void dump_site_selection_json(
     int sep_dist,
     int sep_split,
     const std::vector<Cube>& pre_sep,
-    const std::vector<Cube>& post_sep);
+    const std::vector<Cube>& post_sep,
+    vdc::DiagnosticSink* output_sink = nullptr);
 
 void dump_isosurface_facet_example_json(
     const std::filesystem::path& path,
-    const VdcParam& param,
-    const Delaunay& dt);
+    const DumpOptions& options,
+    const Delaunay& dt,
+    vdc::DiagnosticSink* output_sink = nullptr);
 
 void dump_multicycle_vertex_example_json(
     const std::filesystem::path& path,
-    const VdcParam& param,
-    const Delaunay& dt);
+    const DumpOptions& options,
+    const Delaunay& dt,
+    vdc::DiagnosticSink* output_sink = nullptr);
 
 void write_delv_off(
     const Delaunay& dt,
@@ -59,7 +140,8 @@ void write_delv_off(
     bool has_bbox = false,
     const double* bbox_min = nullptr,
     const double* bbox_max = nullptr,
-    const std::array<double, 3>& vertex_scale = std::array<double, 3>{1.0, 1.0, 1.0});
+    const std::array<double, 3>& vertex_scale = std::array<double, 3>{1.0, 1.0, 1.0},
+    vdc::DiagnosticSink* output_sink = nullptr);
 
 void dump_duplicate_isovertex_positions(
     const std::filesystem::path& trace_root,
@@ -67,13 +149,27 @@ void dump_duplicate_isovertex_positions(
 
 void dump_isovertex_map_txt(
     const std::filesystem::path& path,
-    const DelaunayIsosurface& iso_surface);
+    const DelaunayIsosurface& iso_surface,
+    vdc::DiagnosticSink* output_sink = nullptr);
 
-std::string prepare_multi_isov_trace_dir(const char* argv0, const VdcParam& param);
+std::string prepare_multi_isov_trace_dir(
+    const char* argv0,
+    const DumpOptions& options,
+    vdc::DiagnosticSink* output_sink = nullptr);
+
+bool cycle_topology_snapshot_requested() noexcept;
+bool zero_cycle_repair_budget_requested();
+
+void dump_cycle_topology_snapshot(
+    const Delaunay& triangulation,
+    const vdc::cycles::CycleTopology& topology,
+    const std::string& stage);
+
+void dump_cycle_repair_result(const ModifyCyclesResult& result);
 
 // Self-intersection trace toggles (env-driven).
 bool trace_selfi_enabled(int vertex_index);
-const std::string& trace_selfi_dump_dir();
+std::string trace_selfi_dump_dir();
 bool log_unresolved_A_vertices();
 bool log_selfi_within_cycle_vertices();
 bool trace_selfi_intersection_details_enabled();
@@ -105,7 +201,8 @@ void dump_multi_isov_trace_case(
     const std::vector<Point>& baseline_positions,
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index,
-    bool use_sep_dir);
+    bool use_sep_dir,
+    vdc::DiagnosticSink* debug_sink = nullptr);
 
 // -------------------------------------------------------------------------
 // Move-cap trace infrastructure (moved from vdc_del_cycles.cpp)

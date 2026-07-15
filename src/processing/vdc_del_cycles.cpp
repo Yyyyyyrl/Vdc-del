@@ -1217,7 +1217,9 @@ vdc::Result<ModifyCyclesResult> modify_cycles_pass(
     Delaunay& dt,
     vdc::cycles::CycleTopology& topology,
     const EdgeMatchingStateMap* initial_states,
-    const CycleRepairOptions& options) {
+    const CycleRepairOptions& options,
+    vdc::DiagnosticSink* debug_sink,
+    vdc::DiagnosticSink* progress_sink) {
     ModifyCyclesResult result;
     const int maximum_recomputations = static_cast<int>(std::min(
         options.maximum_vertex_recomputations,
@@ -1532,13 +1534,17 @@ vdc::Result<ModifyCyclesResult> modify_cycles_pass(
         std::unique(result.unresolved_vertices.begin(), result.unresolved_vertices.end()),
         result.unresolved_vertices.end());
 
-    if (indicator && result.total_flips > 0) {
-        std::cout << "  ModCyc: " << result.total_flips << " edge flips ("
-                  << result.iterations << " iterations)" << std::endl;
+    if (result.total_flips > 0) {
+        vdc_debug::emit_progress(progress_sink, [&](std::ostream& message) {
+            message << "  ModCyc: " << result.total_flips << " edge flips ("
+                    << result.iterations << " iterations)";
+        });
     }
 
-    DEBUG_PRINT("[CYC-MOD] mod_cyc: flips=" << result.total_flips
-                << ", iterations=" << result.iterations);
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[CYC-MOD] mod_cyc: flips=" << result.total_flips
+                << ", iterations=" << result.iterations;
+    });
 
     return result;
 }

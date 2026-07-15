@@ -134,18 +134,19 @@ vdc::Result<RefinementStats> refine_delaunay(
     Delaunay &dt,
     const vdc::ScalarGrid &grid,
     const std::vector<Cube> &active_cubes,
-    const VdcParam &params)
+    float isovalue,
+    const vdc::RefinementOptions &options)
 {
     RefinementStats stats;
-    if (!params.refine_small_angles || active_cubes.empty())
+    if (!options.enabled || active_cubes.empty())
     {
         return stats;
     }
 
-    bool use_min_angle = params.refine_min_angle_enabled;
-    bool use_max_angle = params.refine_max_angle_enabled;
-    double min_angle_threshold = params.refine_min_surface_angle_deg;
-    double max_angle_threshold = params.refine_max_surface_angle_deg;
+    bool use_min_angle = options.minimum_angle_enabled;
+    bool use_max_angle = options.maximum_angle_enabled;
+    double min_angle_threshold = options.minimum_surface_angle_degrees;
+    double max_angle_threshold = options.maximum_surface_angle_degrees;
 
     if (!use_min_angle && !use_max_angle)
     {
@@ -160,17 +161,16 @@ vdc::Result<RefinementStats> refine_delaunay(
         max_angle_threshold = 120.0;
     }
 
-    const float isovalue = params.isovalue;
-    const int max_iterations = std::max(0, params.refine_max_iterations);
+    const std::size_t max_iterations = options.maximum_iterations;
     const std::size_t max_insert_per_iteration =
-        static_cast<std::size_t>(std::max(0, params.refine_max_inserted_per_iteration));
+        options.maximum_insertions_per_iteration;
     auto next_index = next_vertex_index(dt);
     if (!next_index) {
         return next_index.error();
     }
     std::size_t vertex_index = next_index.value();
 
-    for (int iter = 0; iter < max_iterations; ++iter)
+    for (std::size_t iter = 0; iter < max_iterations; ++iter)
     {
         std::vector<std::pair<double, Point>> candidates;
 

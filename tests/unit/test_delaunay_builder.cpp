@@ -31,8 +31,8 @@ TEST_CASE("Delaunay builder carries canonical metadata without lossy point recov
         vdc::GridShape{{2, 2, 2}},
         vdc::GridTransform{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}},
         std::vector<float>(8, 0.0f));
-    VdcParam parameters;
-    parameters.multi_isov = false;
+    vdc::SiteSelectionOptions parameters;
+    parameters.multiple_isovertices = false;
 
     const std::vector<Point> sites = {
         Point(0.0, 0.0, 0.0),
@@ -46,7 +46,7 @@ TEST_CASE("Delaunay builder carries canonical metadata without lossy point recov
 
     Delaunay triangulation;
     const auto result = construct_delaunay_triangulation(
-        triangulation, grid, facets, parameters, sites, samples);
+        triangulation, grid, facets, parameters, 1, sites, samples);
     REQUIRE(result);
     CHECK(result.value().input_sites == 5);
     CHECK(result.value().canonical_sites == 4);
@@ -70,8 +70,8 @@ TEST_CASE("Delaunay builder rejects conflicting real duplicates")
         vdc::GridShape{{2, 2, 2}},
         vdc::GridTransform{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}},
         std::vector<float>(8, 0.0f));
-    VdcParam parameters;
-    parameters.multi_isov = false;
+    vdc::SiteSelectionOptions parameters;
+    parameters.multiple_isovertices = false;
     const std::vector<Point> sites = {
         Point(0.0, 0.0, 0.0), Point(0.0, 0.0, 0.0)};
     const std::vector<Point> samples = {
@@ -83,6 +83,7 @@ TEST_CASE("Delaunay builder rejects conflicting real duplicates")
         grid,
         std::vector<std::vector<GridFacets>>(3),
         parameters,
+        1,
         sites,
         samples);
     REQUIRE_FALSE(result);
@@ -95,8 +96,8 @@ TEST_CASE("Delaunay builder validates the named dummy offset option")
         vdc::GridShape{{2, 2, 2}},
         vdc::GridTransform{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}},
         std::vector<float>(8, 0.0f));
-    VdcParam parameters;
-    parameters.multi_isov = false;
+    vdc::SiteSelectionOptions parameters;
+    parameters.multiple_isovertices = false;
     vdc::delaunay::DelaunayBuildOptions build_options;
     build_options.dummy_offset_grid_steps = 0.0;
 
@@ -106,6 +107,7 @@ TEST_CASE("Delaunay builder validates the named dummy offset option")
         grid,
         std::vector<std::vector<GridFacets>>(3),
         parameters,
+        1,
         {Point(0.0, 0.0, 0.0)},
         {Point(0.0, 0.0, 0.0)},
         build_options);
@@ -119,8 +121,8 @@ TEST_CASE("Delaunay cell classification keeps ties positive")
         vdc::GridShape{{2, 2, 2}},
         vdc::GridTransform{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}},
         std::vector<float>(8, 1.0f));
-    VdcParam parameters;
-    parameters.multi_isov = false;
+    vdc::SiteSelectionOptions parameters;
+    parameters.multiple_isovertices = false;
     const std::vector<Point> sites = {
         Point(0.0, 0.0, 0.0),
         Point(1.0, 0.0, 0.0),
@@ -134,6 +136,7 @@ TEST_CASE("Delaunay cell classification keeps ties positive")
         grid,
         std::vector<std::vector<GridFacets>>(3),
         parameters,
+        1,
         sites,
         sites));
     compute_cell_circumcenters_and_scalars(triangulation, grid, 1.0f);

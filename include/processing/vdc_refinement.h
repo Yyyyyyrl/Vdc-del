@@ -4,8 +4,8 @@
 #ifndef VDC_REFINEMENT_H
 #define VDC_REFINEMENT_H
 
-#include "core/vdc_commandline.h"
 #include "processing/vdc_grid.h"
+#include "vdc/refinement_options.h"
 
 //! @brief Statistics reported by the refinement pass.
 struct RefinementStats
@@ -34,13 +34,15 @@ struct RefinementStats
  * @param dt Delaunay triangulation to refine (modified in place).
  * @param grid Scalar grid used for value interpolation.
  * @param active_cubes Active cubes detected for the current isovalue.
- * @param params Global parameters controlling thresholds and resolution.
+ * @param isovalue Scalar classification threshold (float semantics).
+ * @param options Refinement thresholds and iteration budgets.
  * @return Collected refinement statistics.
  */
 vdc::Result<RefinementStats> refine_delaunay(
     Delaunay &dt,
     const vdc::ScalarGrid &grid,
     const std::vector<Cube> &active_cubes,
-    const VdcParam &params);
+    float isovalue,
+    const vdc::RefinementOptions &options);
 
 #endif // VDC_REFINEMENT_H

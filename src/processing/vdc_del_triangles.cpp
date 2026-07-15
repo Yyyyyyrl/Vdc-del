@@ -14,9 +14,12 @@
 void generate_isosurface_triangles(
     const Delaunay& dt,
     const vdc::cycles::CycleTopology& topology,
-    DelaunayIsosurface& iso_surface
+    DelaunayIsosurface& iso_surface,
+    vdc::DiagnosticSink* debug_sink
 ) {
-    DEBUG_PRINT("[DEL-TRI] Generating isosurface triangles...");
+    vdc_debug::emit_debug(debug_sink, [](std::ostream& message) {
+        message << "[DEL-TRI] Generating isosurface triangles...";
+    });
 
     iso_surface.clear();
 
@@ -42,7 +45,10 @@ void generate_isosurface_triangles(
         }
     }
 
-    DEBUG_PRINT("[DEL-TRI] Collected " << iso_surface.isovertices.size() << " isovertices");
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[DEL-TRI] Collected " << iso_surface.isovertices.size()
+                << " isovertices";
+    });
     iso_surface.triangles.reserve(iso_surface.isovertices.size() * 2);
 
     // Generate triangles from isosurface facets
@@ -91,8 +97,11 @@ void generate_isosurface_triangles(
 
                 if (cycle_idx < 0) {
                     // This shouldn't happen if facet marking and cycle detection are correct
-                    DEBUG_PRINT("[DEL-TRI] Warning: Facet (" << cell_idx << ", " << i
-                                << ") not found in any cycle of vertex " << v_idx);
+                    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                        message << "[DEL-TRI] Warning: Facet (" << cell_idx
+                                << ", " << i
+                                << ") not found in any cycle of vertex " << v_idx;
+                    });
                     valid_triangle = false;
                     break;
                 }
@@ -100,8 +109,10 @@ void generate_isosurface_triangles(
                 // Look up the isovertex index
                 auto it = iso_surface.vertex_cycle_to_isovertex.find({v_idx, cycle_idx});
                 if (it == iso_surface.vertex_cycle_to_isovertex.end()) {
-                    DEBUG_PRINT("[DEL-TRI] Warning: No isovertex for vertex "
-                                << v_idx << " cycle " << cycle_idx);
+                    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+                        message << "[DEL-TRI] Warning: No isovertex for vertex "
+                                << v_idx << " cycle " << cycle_idx;
+                    });
                     valid_triangle = false;
                     break;
                 }
@@ -152,6 +163,12 @@ void generate_isosurface_triangles(
         }
     }
 
-    DEBUG_PRINT("[DEL-TRI] Generated " << iso_surface.triangles.size() << " triangles"
-                << (degenerate_count > 0 ? " (" + std::to_string(degenerate_count) + " degenerate skipped)" : ""));
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[DEL-TRI] Generated " << iso_surface.triangles.size()
+                << " triangles"
+                << (degenerate_count > 0
+                        ? " (" + std::to_string(degenerate_count) +
+                              " degenerate skipped)"
+                        : "");
+    });
 }

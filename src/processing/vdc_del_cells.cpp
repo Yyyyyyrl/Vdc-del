@@ -20,10 +20,13 @@
 void compute_cell_circumcenters_and_scalars(
     Delaunay& dt,
     const vdc::ScalarGrid& grid,
-    float isovalue
+    float isovalue,
+    vdc::DiagnosticSink* debug_sink
 ) {
-    DEBUG_PRINT("[DEL-CELL] Computing circumcenters and scalar values for "
-                << dt.number_of_finite_cells() << " finite cells");
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[DEL-CELL] Computing circumcenters and scalar values for "
+                << dt.number_of_finite_cells() << " finite cells";
+    });
 
     int positive_count = 0;
     int negative_count = 0;
@@ -48,9 +51,11 @@ void compute_cell_circumcenters_and_scalars(
         }
     }
 
-    DEBUG_PRINT("[DEL-CELL] Cell classification: "
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[DEL-CELL] Cell classification: "
                 << positive_count << " positive, "
-                << negative_count << " negative");
+                << negative_count << " negative";
+    });
 }
 
 // ============================================================================
@@ -90,7 +95,8 @@ static bool cell_has_infinite_or_dummy_vertices(const Delaunay& dt, const Cell_h
 
 int flip_cell_signs_for_small_isofacet_dihedral(
     Delaunay& dt,
-    double cos_dihedral_angle_threshold
+    double cos_dihedral_angle_threshold,
+    vdc::DiagnosticSink* debug_sink
 ) {
     // Clamp threshold to valid range.
     cos_dihedral_angle_threshold = clamp_unit(cos_dihedral_angle_threshold);
@@ -199,8 +205,10 @@ int flip_cell_signs_for_small_isofacet_dihedral(
         cell->info().set_positive(!cell->info().is_positive());
     }
 
-    DEBUG_PRINT("[DEL-CELL] Small-dihedral flip pass: candidates=" << candidate_cells
-                << ", flipped=" << to_flip.size());
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[DEL-CELL] Small-dihedral flip pass: candidates="
+                << candidate_cells << ", flipped=" << to_flip.size();
+    });
 
     return static_cast<int>(to_flip.size());
 }
@@ -209,8 +217,13 @@ int flip_cell_signs_for_small_isofacet_dihedral(
 // Step 6: Mark Isosurface Facets
 // ============================================================================
 
-void mark_isosurface_facets(Delaunay& dt) {
-    DEBUG_PRINT("[DEL-FACET] Marking isosurface facets...");
+void mark_isosurface_facets(
+    Delaunay& dt,
+    vdc::DiagnosticSink* debug_sink)
+{
+    vdc_debug::emit_debug(debug_sink, [](std::ostream& message) {
+        message << "[DEL-FACET] Marking isosurface facets...";
+    });
 
     int isosurface_facet_count = 0;
 
@@ -240,15 +253,23 @@ void mark_isosurface_facets(Delaunay& dt) {
         }
     }
 
-    DEBUG_PRINT("[DEL-FACET] Marked " << isosurface_facet_count << " isosurface facets");
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[DEL-FACET] Marked " << isosurface_facet_count
+                << " isosurface facets";
+    });
 }
 
 // ============================================================================
 // Step 7: Mark Active Vertices
 // ============================================================================
 
-void mark_active_vertices(Delaunay& dt) {
-    DEBUG_PRINT("[DEL-VERT] Marking active vertices...");
+void mark_active_vertices(
+    Delaunay& dt,
+    vdc::DiagnosticSink* debug_sink)
+{
+    vdc_debug::emit_debug(debug_sink, [](std::ostream& message) {
+        message << "[DEL-VERT] Marking active vertices...";
+    });
 
     // Initialize all vertices as inactive
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
@@ -276,5 +297,7 @@ void mark_active_vertices(Delaunay& dt) {
         }
     }
 
-    DEBUG_PRINT("[DEL-VERT] Marked " << active_count << " active vertices");
+    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+        message << "[DEL-VERT] Marked " << active_count << " active vertices";
+    });
 }

@@ -2,9 +2,12 @@
   "schema_version": 1,
   "cases": [
     {"name": "help", "arguments": ["-help"], "mesh": false},
+    {"name": "help_short", "arguments": ["-h"], "mesh": false},
+    {"name": "help_long", "arguments": ["--help"], "mesh": false},
     {"name": "missing_arguments", "arguments": [], "mesh": false},
     {"name": "unknown_option", "arguments": ["-does_not_exist"], "mesh": false},
     {"name": "negative_isovalue", "arguments": ["-0.5", "{fixture}/saddle_float.nrrd"], "mesh": false},
+    {"name": "double_dash_negative_isovalue", "arguments": ["--", "-0.5", "{fixture}/saddle_float.nrrd"], "mesh": false},
     {"name": "invalid_numeric", "arguments": ["12abc", "{fixture}/sphere_float_gzip.nrrd"], "mesh": false},
     {"name": "missing_input", "arguments": ["-terse", "-o", "mesh.off", "3.5", "{fixture}/nrrd_reader/does_not_exist.nrrd"], "mesh": false},
     {"name": "invalid_dimension", "arguments": ["-terse", "-o", "mesh.off", "3.5", "{fixture}/nrrd_reader/invalid_dimension_header_only.nrrd"], "mesh": false},
@@ -18,6 +21,7 @@
     {"name": "reflected_direction", "arguments": ["-terse", "-o", "mesh.off", "3.5", "{fixture}/nrrd_reader/reflected_direction_ascii.nrrd"], "mesh": false},
     {"name": "sphere_off", "arguments": ["-off", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
     {"name": "plane_uchar_ply", "arguments": ["-ply", "-o", "mesh.ply", "25", "{fixture}/plane_uchar.nrrd"], "mesh": true},
+    {"name": "output_extension_mismatch", "arguments": ["-ply", "-o", "mesh.off", "25", "{fixture}/plane_uchar.nrrd"], "mesh": true},
     {"name": "sphere_ushort", "arguments": ["-o", "mesh.off", "2000", "{fixture}/sphere_ushort.nrrd"], "mesh": true},
     {"name": "saddle_zero_tie", "arguments": ["-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "nonuniform_origin", "arguments": ["-o", "mesh.off", "2", "{fixture}/nonuniform_origin_float.nrrd"], "mesh": true},
@@ -26,6 +30,7 @@
     {"name": "multi_isov", "arguments": ["-multi_isov", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "supersample", "arguments": ["-supersample", "2", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
     {"name": "legacy_separation", "arguments": ["-sep_dist", "2", "-sep_split", "1", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
+    {"name": "separation_conflict", "arguments": ["-max_sep", "1", "-sep_dist", "2", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "max_separation", "arguments": ["-max_sep", "1.25", "-site_subdiv", "1", "-max_sep_region", "1 1 1 4 4 4 0.75", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "pair_decider", "arguments": ["-pair_decider", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "pair_decider_no_modify", "arguments": ["-pair_decider", "-no_modcyc", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
@@ -46,6 +51,7 @@
     {"name": "isovertex_dump", "arguments": ["-dump_isovertex_map", "isovertex.txt", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "delaunay_dump", "arguments": ["-out_delv", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
     {"name": "delaunay_negative_bbox", "arguments": ["-out_delv", "-1 -1 -1", "6 6 6", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": false},
+    {"name": "delaunay_reversed_bbox", "arguments": ["-out_delv", "6 6 6", "-1 -1 -1", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": false},
     {"name": "trace_and_debug", "arguments": ["-debug", "-multi_isov_trace", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true}
   ]
 }

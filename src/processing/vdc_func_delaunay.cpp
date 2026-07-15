@@ -1,9 +1,9 @@
 #include "processing/vdc_func.h"
-#include "core/vdc_timing.h"
 #include "delaunay/delaunay_state.h"
 
 #include <cmath>
 #include <exception>
+#include <optional>
 
 //! @brief Adds dummy points from a facet for Voronoi diagram bounding.
 std::vector<Point> add_dummy_from_facet(const GridFacets &facet,
@@ -80,7 +80,8 @@ static vdc::Result<std::vector<vdc::delaunay::SiteCandidate>> collect_delaunay_c
     const std::vector<std::vector<GridFacets>>& grid_facets,
     const std::vector<Point>& surface_sites,
     const std::vector<Point>& surface_samples,
-    const VdcParam& vdc_param,
+    const vdc::SiteSelectionOptions& site_options,
+    int supersample_factor,
     const vdc::delaunay::DelaunayBuildOptions& build_options)
 {
     if (surface_sites.size() != surface_samples.size()) {
@@ -103,11 +104,10 @@ static vdc::Result<std::vector<vdc::delaunay::SiteCandidate>> collect_delaunay_c
             index});
     }
 
-    const double supersampleMultiplier = vdc_param.supersample
-                                             ? static_cast<double>(vdc_param.supersample_r)
-                                             : 1.0;
+    const double supersampleMultiplier =
+        static_cast<double>(std::max(1, supersample_factor));
 
-    if (vdc_param.multi_isov)
+    if (site_options.multiple_isovertices)
     {
         for (int d = 0; d < 3; ++d)
         { // Assuming 3 dimensions
@@ -135,13 +135,13 @@ vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangu
     Delaunay& dt,
     const vdc::ScalarGrid& grid,
     const std::vector<std::vector<GridFacets>>& grid_facets,
-    const VdcParam& vdc_param,
+    const vdc::SiteSelectionOptions& site_options,
+    int supersample_factor,
     const std::vector<Point>& surface_sites,
     const std::vector<Point>& surface_samples,
-    const vdc::delaunay::DelaunayBuildOptions& build_options)
+    const vdc::delaunay::DelaunayBuildOptions& build_options,
+    vdc::PipelineMetrics* metrics)
 {
-    TimingStats& timer = TimingStats::getInstance();
-
     if (!std::isfinite(build_options.dummy_offset_grid_steps) ||
         build_options.dummy_offset_grid_steps <= 0.0) {
         return vdc::Error{
@@ -151,15 +151,23 @@ vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangu
              std::to_string(build_options.dummy_offset_grid_steps)}};
     }
 
-    timer.startTimer("Collect Delaunay points", "3. Delaunay Triangulation Construction");
+    std::optional<vdc::ScopedNamedTimer> collect_timer;
+    if (metrics != nullptr) {
+        collect_timer.emplace(metrics->measure_named(
+            "Collect Delaunay points",
+            "3. Delaunay Triangulation Construction"));
+    }
     auto candidates = collect_delaunay_candidates(
         grid,
         grid_facets,
         surface_sites,
         surface_samples,
-        vdc_param,
+        site_options,
+        supersample_factor,
         build_options);
-    timer.stopTimer("Collect Delaunay points", "3. Delaunay Triangulation Construction");
+    if (collect_timer) {
+        collect_timer->stop();
+    }
     if (!candidates) {
         return candidates.error();
     }
@@ -180,20 +188,31 @@ vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangu
     dt.clear();
 
     // Batch insert all points
-    timer.startTimer("Insert vertices", "3. Delaunay Triangulation Construction");
+    std::optional<vdc::ScopedNamedTimer> insert_timer;
+    if (metrics != nullptr) {
+        insert_timer.emplace(metrics->measure_named(
+            "Insert vertices",
+            "3. Delaunay Triangulation Construction"));
+    }
     try {
         dt.insert(delaunay_points.begin(), delaunay_points.end());
     } catch (const std::exception& error) {
-        timer.stopTimer("Insert vertices", "3. Delaunay Triangulation Construction");
         return vdc::Error{
             vdc::ErrorCode::DelaunayConstructionFailed,
             "CGAL failed while constructing the Delaunay triangulation",
             {error.what()}};
     }
-    timer.stopTimer("Insert vertices", "3. Delaunay Triangulation Construction");
+    if (insert_timer) {
+        insert_timer->stop();
+    }
 
     // Assign indices to cells for debugging and tracking
-    timer.startTimer("Assign cell indices", "3. Delaunay Triangulation Construction");
+    std::optional<vdc::ScopedNamedTimer> assign_timer;
+    if (metrics != nullptr) {
+        assign_timer.emplace(metrics->measure_named(
+            "Assign cell indices",
+            "3. Delaunay Triangulation Construction"));
+    }
     std::size_t cellIndex = 0;
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit)
     {
@@ -205,6 +224,5 @@ vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangu
         }
         cit->info().metadata.id = vdc::delaunay::CellId{cellIndex++};
     }
-    timer.stopTimer("Assign cell indices", "3. Delaunay Triangulation Construction");
     return canonicalization.value().stats;
 }

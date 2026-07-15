@@ -5,6 +5,7 @@
 #define VDC_CYCLES_CYCLE_VALIDATION_H
 
 #include "core/vdc_type.h"
+#include "vdc/diagnostics.h"
 
 #include <cstddef>
 #include <limits>
@@ -35,7 +36,8 @@ namespace vdc::cycles {
     const std::vector<Point>& cycle_isovertices,
     const Delaunay& dt,
     const std::vector<Cell_handle>& cell_by_index,
-    bool enable_debug_trace = true);
+    bool enable_debug_trace = true,
+    vdc::DiagnosticSink* debug_sink = nullptr);
 
 struct SelfIntersectionWitness {
     int cycle0 = -1;
