@@ -1,0 +1,10 @@
+---
+BasedOnStyle: LLVM
+BreakBeforeBraces: Attach
+ColumnLimit: 100
+ContinuationIndentWidth: 4
+IndentWidth: 4
+SortIncludes: true
+TabWidth: 4
+UseTab: Never
+...

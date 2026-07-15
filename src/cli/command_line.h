@@ -85,22 +85,20 @@ struct CommandLineResult {
     std::vector<Diagnostic> diagnostics;
 };
 
-[[nodiscard]] const std::vector<OptionSpec>& option_registry();
+[[nodiscard]] const std::vector<OptionSpec> &option_registry();
 
-[[nodiscard]] Result<CommandLineResult> parse_command_line(
-    const std::vector<std::string>& arguments);
+[[nodiscard]] Result<CommandLineResult>
+parse_command_line(const std::vector<std::string> &arguments);
 
-[[nodiscard]] Result<CommandLineResult> parse_command_line(
-    int argc,
-    const char* const argv[]);
+[[nodiscard]] Result<CommandLineResult> parse_command_line(int argc, const char *const argv[]);
 
-[[nodiscard]] std::string make_default_output_path(const CliConfig& config);
+[[nodiscard]] std::string make_default_output_path(const CliConfig &config);
 
-[[nodiscard]] ExtractionOptions extraction_options(const CliConfig& config);
+[[nodiscard]] ExtractionOptions extraction_options(const CliConfig &config);
 
 [[nodiscard]] std::string usage_text();
 [[nodiscard]] std::string help_text();
-[[nodiscard]] const char* format_name(MeshFormat format) noexcept;
+[[nodiscard]] const char *format_name(MeshFormat format) noexcept;
 
 } // namespace vdc::cli
 

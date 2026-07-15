@@ -7,18 +7,22 @@
 //! Points on grid-boundary facets are selected first so the isosurface
 //! fits cleanly against the grid boundary.
 
-#ifndef VDC_SITE_SELECT_H
-#define VDC_SITE_SELECT_H
+#ifndef VDC_PROCESSING_VDC_SITE_SELECT_H
+#define VDC_PROCESSING_VDC_SITE_SELECT_H
 
 #include "core/vdc_type.h"
 #include "processing/vdc_grid.h"
+
+#include <cstddef>
 #include <vector>
+
+namespace vdc {
 
 //! @brief Counters describing one site-selection run.
 struct SiteSelectionStats {
-    size_t bipolar_edges = 0;      //!< Bipolar (sub)edges examined (incl. reprocessed boundary edges).
-    size_t accepted = 0;           //!< Total accepted sites.
-    size_t boundary_accepted = 0;  //!< Sites accepted during the boundary-facet pass.
+    std::size_t bipolar_edges = 0;     //!< Bipolar (sub)edges examined.
+    std::size_t accepted = 0;          //!< Total accepted sites.
+    std::size_t boundary_accepted = 0; //!< Sites accepted during the boundary-facet pass.
 };
 
 //! @brief Axis-aligned box (physical coordinates) with its own separation distance.
@@ -56,13 +60,12 @@ struct SepRegion {
  * @param stats Optional output counters
  * @return Selected sites (boundary-pass points first)
  */
-std::vector<Point> select_sites_max_sep(
-    const vdc::ScalarGrid &grid,
-    const std::vector<Cube> &activeCubes,
-    float isovalue,
-    double sep_dist,
-    int subdiv,
-    const std::vector<SepRegion> &regions = {},
-    SiteSelectionStats *stats = nullptr);
+std::vector<Point> select_sites_max_sep(const vdc::ScalarGrid &grid,
+                                        const std::vector<Cube> &activeCubes, float isovalue,
+                                        double sep_dist, int subdiv,
+                                        const std::vector<SepRegion> &regions = {},
+                                        SiteSelectionStats *stats = nullptr);
 
-#endif // VDC_SITE_SELECT_H
+} // namespace vdc
+
+#endif // VDC_PROCESSING_VDC_SITE_SELECT_H

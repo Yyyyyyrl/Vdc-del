@@ -1,22 +1,23 @@
 //! @file vdc_refinement.h
 //! @brief Facet-centric Delaunay refinement to improve small angles near the isosurface.
 
-#ifndef VDC_REFINEMENT_H
-#define VDC_REFINEMENT_H
+#ifndef VDC_PROCESSING_VDC_REFINEMENT_H
+#define VDC_PROCESSING_VDC_REFINEMENT_H
 
 #include "processing/vdc_grid.h"
 #include "vdc/refinement_options.h"
 
+namespace vdc {
+
 //! @brief Statistics reported by the refinement pass.
-struct RefinementStats
-{
-    int iterations_run = 0;            //!< Number of refinement iterations executed.
-    std::size_t candidate_facets = 0; //!< Facets matching angle criteria.
-    std::size_t bipolar_facets = 0;   //!< Those whose dual Voronoi edge is bipolar.
-    std::size_t inserted_points = 0;   //!< Points actually inserted into the Delaunay.
-    std::size_t merged_points = 0;     //!< Exact candidates merged before or during insertion.
+struct RefinementStats {
+    int iterations_run = 0;               //!< Number of refinement iterations executed.
+    std::size_t candidate_facets = 0;     //!< Facets matching angle criteria.
+    std::size_t bipolar_facets = 0;       //!< Those whose dual Voronoi edge is bipolar.
+    std::size_t inserted_points = 0;      //!< Points actually inserted into the Delaunay.
+    std::size_t merged_points = 0;        //!< Exact candidates merged before or during insertion.
     std::size_t duplicate_candidates = 0; //!< Repeated candidates within one refinement pass.
-    std::size_t dummy_collisions = 0;  //!< Dummy sites upgraded to refined sites.
+    std::size_t dummy_collisions = 0;     //!< Dummy sites upgraded to refined sites.
 };
 
 //! @brief Refine poorly shaped Delaunay facets before extraction.
@@ -38,11 +39,10 @@ struct RefinementStats
  * @param options Refinement thresholds and iteration budgets.
  * @return Collected refinement statistics.
  */
-vdc::Result<RefinementStats> refine_delaunay(
-    Delaunay &dt,
-    const vdc::ScalarGrid &grid,
-    const std::vector<Cube> &active_cubes,
-    float isovalue,
-    const vdc::RefinementOptions &options);
+vdc::Result<RefinementStats> refine_delaunay(Delaunay &dt, const vdc::ScalarGrid &grid,
+                                             const std::vector<Cube> &active_cubes, float isovalue,
+                                             const vdc::RefinementOptions &options);
 
-#endif // VDC_REFINEMENT_H
+} // namespace vdc
+
+#endif // VDC_PROCESSING_VDC_REFINEMENT_H

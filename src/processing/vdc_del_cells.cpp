@@ -1,29 +1,25 @@
 //! @file vdc_del_cells.cpp
 //! @brief Implementation of cell-level processing for Delaunay-based isosurface extraction.
 //!
-//! This file implements Steps 5-7 of the Delaunay-based VDC algorithm:
-//! - Step 5: Compute circumcenters and scalar values for Delaunay cells
-//! - Step 6: Mark isosurface facets based on cell signs
-//! - Step 7: Mark active vertices incident on isosurface facets
+//! This file implements Delaunay-cell classification, isosurface-facet marking,
+//! and active-vertex marking.
 
 #include "processing/vdc_del_isosurface.h"
-#include "core/vdc_debug.h"
+#include "vdc_debug.h"
 #include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
 
+namespace vdc {
+
 // ============================================================================
-// Step 5: Compute Cell Circumcenters and Scalars
+// Cell circumcenters and scalar classification
 // ============================================================================
 
-void compute_cell_circumcenters_and_scalars(
-    Delaunay& dt,
-    const vdc::ScalarGrid& grid,
-    float isovalue,
-    vdc::DiagnosticSink* debug_sink
-) {
-    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+void compute_cell_circumcenters_and_scalars(Delaunay &dt, const vdc::ScalarGrid &grid,
+                                            float isovalue, vdc::DiagnosticSink *debug_sink) {
+    vdc::debug::emit_debug(debug_sink, [&](std::ostream &message) {
         message << "[DEL-CELL] Computing circumcenters and scalar values for "
                 << dt.number_of_finite_cells() << " finite cells";
     });
@@ -32,12 +28,12 @@ void compute_cell_circumcenters_and_scalars(
     int negative_count = 0;
 
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
-        // Step 5a: Compute circumcenter using CGAL's built-in method
+        // Compute the cell's Voronoi vertex using CGAL's circumcenter.
         // The Delaunay triangulation stores circumcenters if using the appropriate cell base
         Point circumcenter = cit->circumcenter();
         cit->info().set_circumcenter(circumcenter);
 
-        // Step 5b: Compute scalar value at circumcenter via trilinear interpolation
+        // Classify the Voronoi vertex by trilinear interpolation.
         float scalar = trilinear_interpolate(circumcenter, grid);
         cit->info().metadata.circumcenter_scalar = scalar;
 
@@ -51,9 +47,8 @@ void compute_cell_circumcenters_and_scalars(
         }
     }
 
-    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
-        message << "[DEL-CELL] Cell classification: "
-                << positive_count << " positive, "
+    vdc::debug::emit_debug(debug_sink, [&](std::ostream &message) {
+        message << "[DEL-CELL] Cell classification: " << positive_count << " positive, "
                 << negative_count << " negative";
     });
 }
@@ -62,28 +57,26 @@ void compute_cell_circumcenters_and_scalars(
 // Optional: Flip cell signs to avoid small isofacet dihedrals
 // ============================================================================
 
-static double vec_dot(const Vector3& a, const Vector3& b) {
+static double vec_dot(const Vector3 &a, const Vector3 &b) {
     return a.x() * b.x() + a.y() * b.y() + a.z() * b.z();
 }
 
-static Vector3 vec_cross(const Vector3& a, const Vector3& b) {
-    return Vector3(
-        a.y() * b.z() - a.z() * b.y(),
-        a.z() * b.x() - a.x() * b.z(),
-        a.x() * b.y() - a.y() * b.x());
+static Vector3 vec_cross(const Vector3 &a, const Vector3 &b) {
+    return Vector3(a.y() * b.z() - a.z() * b.y(), a.z() * b.x() - a.x() * b.z(),
+                   a.x() * b.y() - a.y() * b.x());
 }
 
-static double vec_norm(const Vector3& v0) {
-    return std::sqrt(v0.squared_length());
-}
+static double vec_norm(const Vector3 &v0) { return std::sqrt(v0.squared_length()); }
 
 static double clamp_unit(double x) {
-    if (x < -1.0) return -1.0;
-    if (x > 1.0) return 1.0;
+    if (x < -1.0)
+        return -1.0;
+    if (x > 1.0)
+        return 1.0;
     return x;
 }
 
-static bool cell_has_infinite_or_dummy_vertices(const Delaunay& dt, const Cell_handle& cell) {
+static bool cell_has_infinite_or_dummy_vertices(const Delaunay &dt, const Cell_handle &cell) {
     for (int i = 0; i < 4; ++i) {
         Vertex_handle vh = cell->vertex(i);
         if (vh == Vertex_handle() || dt.is_infinite(vh) || vh->info().is_dummy()) {
@@ -93,11 +86,8 @@ static bool cell_has_infinite_or_dummy_vertices(const Delaunay& dt, const Cell_h
     return false;
 }
 
-int flip_cell_signs_for_small_isofacet_dihedral(
-    Delaunay& dt,
-    double cos_dihedral_angle_threshold,
-    vdc::DiagnosticSink* debug_sink
-) {
+int flip_cell_signs_for_small_isofacet_dihedral(Delaunay &dt, double cos_dihedral_angle_threshold,
+                                                vdc::DiagnosticSink *debug_sink) {
     // Clamp threshold to valid range.
     cos_dihedral_angle_threshold = clamp_unit(cos_dihedral_angle_threshold);
 
@@ -127,7 +117,7 @@ int flip_cell_signs_for_small_isofacet_dihedral(
                 break;
             }
             if (neigh->info().is_positive() != cell_pos) {
-                isofaces[isoface_count++] = fi;
+                isofaces[static_cast<std::size_t>(isoface_count++)] = fi;
             }
         }
 
@@ -175,8 +165,8 @@ int flip_cell_signs_for_small_isofacet_dihedral(
         bool trigger_flip = false;
         for (int a = 0; a < isoface_count && !trigger_flip; ++a) {
             for (int b = a + 1; b < isoface_count; ++b) {
-                const int f0 = isofaces[a];
-                const int f1 = isofaces[b];
+                const int f0 = isofaces[static_cast<std::size_t>(a)];
+                const int f1 = isofaces[static_cast<std::size_t>(b)];
 
                 const double n0 = vec_norm(face_normal[f0]);
                 const double n1 = vec_norm(face_normal[f1]);
@@ -186,7 +176,8 @@ int flip_cell_signs_for_small_isofacet_dihedral(
 
                 // Internal dihedral angle = pi - angle_between(outward_normals).
                 // So cos(dihedral) = -cos(angle_between(outward_normals)).
-                const double cos_angle = clamp_unit(vec_dot(face_normal[f0], face_normal[f1]) / (n0 * n1));
+                const double cos_angle =
+                    clamp_unit(vec_dot(face_normal[f0], face_normal[f1]) / (n0 * n1));
                 const double cos_dihedral = -cos_angle;
 
                 if (cos_dihedral > cos_dihedral_angle_threshold) {
@@ -205,23 +196,20 @@ int flip_cell_signs_for_small_isofacet_dihedral(
         cell->info().set_positive(!cell->info().is_positive());
     }
 
-    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
-        message << "[DEL-CELL] Small-dihedral flip pass: candidates="
-                << candidate_cells << ", flipped=" << to_flip.size();
+    vdc::debug::emit_debug(debug_sink, [&](std::ostream &message) {
+        message << "[DEL-CELL] Small-dihedral flip pass: candidates=" << candidate_cells
+                << ", flipped=" << to_flip.size();
     });
 
     return static_cast<int>(to_flip.size());
 }
 
 // ============================================================================
-// Step 6: Mark Isosurface Facets
+// Isosurface-facet marking
 // ============================================================================
 
-void mark_isosurface_facets(
-    Delaunay& dt,
-    vdc::DiagnosticSink* debug_sink)
-{
-    vdc_debug::emit_debug(debug_sink, [](std::ostream& message) {
+void mark_isosurface_facets(Delaunay &dt, vdc::DiagnosticSink *debug_sink) {
+    vdc::debug::emit_debug(debug_sink, [](std::ostream &message) {
         message << "[DEL-FACET] Marking isosurface facets...";
     });
 
@@ -234,40 +222,36 @@ void mark_isosurface_facets(
 
             // Skip if neighbor is infinite (boundary facet)
             if (dt.is_infinite(neighbor)) {
-                cit->info().metadata.isosurface_facets[i] = false;
+                cit->info().metadata.isosurface_facets[static_cast<std::size_t>(i)] = false;
                 continue;
             }
 
-            // Step 6a: Check if this cell is positive and neighbor is negative
+            // Record each sign-changing facet once, from its positive cell.
             bool cellA_positive = cit->info().is_positive();
             bool cellB_positive = neighbor->info().is_positive();
 
             // Mark as isosurface only from positive side to avoid double processing
             // This ensures consistent orientation: outward normal points from positive to negative
             if (cellA_positive && !cellB_positive) {
-                cit->info().metadata.isosurface_facets[i] = true;
+                cit->info().metadata.isosurface_facets[static_cast<std::size_t>(i)] = true;
                 isosurface_facet_count++;
             } else {
-                cit->info().metadata.isosurface_facets[i] = false;
+                cit->info().metadata.isosurface_facets[static_cast<std::size_t>(i)] = false;
             }
         }
     }
 
-    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
-        message << "[DEL-FACET] Marked " << isosurface_facet_count
-                << " isosurface facets";
+    vdc::debug::emit_debug(debug_sink, [&](std::ostream &message) {
+        message << "[DEL-FACET] Marked " << isosurface_facet_count << " isosurface facets";
     });
 }
 
 // ============================================================================
-// Step 7: Mark Active Vertices
+// Active-vertex marking
 // ============================================================================
 
-void mark_active_vertices(
-    Delaunay& dt,
-    vdc::DiagnosticSink* debug_sink)
-{
-    vdc_debug::emit_debug(debug_sink, [](std::ostream& message) {
+void mark_active_vertices(Delaunay &dt, vdc::DiagnosticSink *debug_sink) {
+    vdc::debug::emit_debug(debug_sink, [](std::ostream &message) {
         message << "[DEL-VERT] Marking active vertices...";
     });
 
@@ -281,7 +265,7 @@ void mark_active_vertices(
     // Check each isosurface facet and mark incident vertices as active
     for (auto cit = dt.finite_cells_begin(); cit != dt.finite_cells_end(); ++cit) {
         for (int i = 0; i < 4; ++i) {
-            if (cit->info().metadata.isosurface_facets[i]) {
+            if (cit->info().metadata.isosurface_facets[static_cast<std::size_t>(i)]) {
                 // Facet i is opposite to vertex i
                 // So the vertices of facet i are vertices j where j != i
                 for (int j = 0; j < 4; ++j) {
@@ -297,7 +281,9 @@ void mark_active_vertices(
         }
     }
 
-    vdc_debug::emit_debug(debug_sink, [&](std::ostream& message) {
+    vdc::debug::emit_debug(debug_sink, [&](std::ostream &message) {
         message << "[DEL-VERT] Marked " << active_count << " active vertices";
     });
 }
+
+} // namespace vdc

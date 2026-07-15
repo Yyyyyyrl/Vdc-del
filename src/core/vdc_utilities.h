@@ -1,14 +1,10 @@
 //! @file vdc_utilities.h
 //! @brief Utility functions for Voronoi and Delaunay computations.
 
-#ifndef VDC_UTILITIES_H
-#define VDC_UTILITIES_H
+#ifndef VDC_CORE_VDC_UTILITIES_H
+#define VDC_CORE_VDC_UTILITIES_H
 
-#include "core/vdc_type.h"
-
-// ============================================================================
-// Bipolar Check
-// ============================================================================
+namespace vdc {
 
 /**
  * @brief Checks if two scalar values are bipolar with respect to an isovalue.
@@ -20,6 +16,8 @@
  * @param isovalue The isovalue used for comparison (default is 0).
  * @return `true` if the values are bipolar, otherwise `false`.
  */
-bool is_bipolar(float val1, float val2, float isovalue = 0);
+bool is_bipolar(float first, float second, float isovalue = 0.0F);
 
-#endif // VDC_UTILITIES_H
+} // namespace vdc
+
+#endif // VDC_CORE_VDC_UTILITIES_H

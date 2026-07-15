@@ -3,10 +3,11 @@
 
 #include "core/vdc_utilities.h"
 
-// ============================================================================
-// Bipolar Check
-// ============================================================================
+namespace vdc {
 
-bool is_bipolar(float val1, float val2, float isovalue) {
-    return ((val1 < isovalue) && (val2 >= isovalue)) || ((val1 >= isovalue) && (val2 < isovalue));
+bool is_bipolar(float first, float second, float isovalue) {
+    return ((first < isovalue) && (second >= isovalue)) ||
+           ((first >= isovalue) && (second < isovalue));
 }
+
+} // namespace vdc
