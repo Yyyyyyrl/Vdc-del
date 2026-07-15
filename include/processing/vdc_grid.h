@@ -164,18 +164,6 @@ private:
 };
 
 
-// Functions for loading nrrd data
-
-//! @brief Converts raw data of type `T` into a float vector.
-/*!
- * @tparam T The type of the input data.
- * @param data_ptr Pointer to the input data.
- * @param total_size Total number of elements in the input data.
- * @return A `std::vector<float>` containing the converted data.
- */
-template <typename T>
-std::vector<float> convert_to_float_vector(T *data_ptr, size_t total_size);
-
 //! @brief Adjusts a point that lies outside the bounds of the scalar grid.
 /*!
  * @param p The input point to adjust.
@@ -187,13 +175,6 @@ std::vector<float> convert_to_float_vector(T *data_ptr, size_t total_size);
 Point adjust_outside_bound_points(const Point &p, const vdc::ScalarGrid &grid, const Point &v1, const Point &v2);
 
 /*Preprocessing*/
-
-//! @brief Loads NRRD data into a `Grid` structure.
-/*!
- * @param file_path The path to the NRRD file.
- * @return A `Grid` object containing the loaded data.
- */
-vdc::ScalarGrid load_nrrd_data(const std::string &file_path);
 
 //! @brief Clamp every boundary sample to the global scalar minimum.
 void zero_boundary_shell(vdc::ScalarGrid& grid);

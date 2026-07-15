@@ -1,0 +1,8 @@
+NRRD0005
+type: float
+dimension: 3
+sizes: 2 2 2
+spacings: 0.1 0.2 0.3
+encoding: ascii
+
+0 1 2 3 4 5 6 7

@@ -7,7 +7,7 @@ that is not covered by this table.
 | ID | Package | Intended change | Affected characterization cells | Comparison policy |
 |---|---:|---|---|---|
 | IC-001 | 3/8 | Apply supported nonzero NRRD origins once when converting the completed mesh to physical coordinates. | `nonuniform_origin_float` | Topology/invariants equal; translated bounds expected. |
-| IC-002 | 8 | Reject non-finite scalar samples and invalid explicit spacing instead of continuing with misclassified samples. | Invalid-NRRD catalogue | Exit becomes 1 with a structured error. |
+| IC-002 | 8 | Validate NRRD dimension, sizes, supported storage, and metadata before loading sample data; reject non-finite scalar samples and invalid explicit spacing; warn when spacing is absent. | `invalid_dimension`, `nonfinite_scalar`, `missing_spacing`, `invalid_spacing`, `invalid_origin` | Invalid inputs exit 1 with structured context; absent spacing remains unit spacing and adds a warning. |
 | IC-003 | 8 | Use atomic OFF/PLY replacement and leave no partial output after a write failure. | Writer failure cases | Exit remains 1; partial file must be absent. |
 | IC-004 | 9 | Strictly reject numeric tokens with trailing garbage and option values that are missing or out of range. | CLI numeric/error catalogue | Exit becomes 1 with option-specific text. |
 | IC-005 | 9 | Accept positional isovalue zero and negative numeric tokens; support `--` as the option terminator. | CLI `zero`, `negative`, `double-dash` | Previously rejected negative cells become successful. |
@@ -16,6 +16,7 @@ that is not covered by this table.
 | IC-008 | 5 | Deterministically merge equal initial sites with compatible metadata, prefer real sites over dummy sites, and reject conflicting initial real sites. Refinement candidates that hit an existing real site retain the current no-op behavior; dummy hits upgrade to refined metadata. | Duplicate-site fixtures | Registered ordering/diagnostic changes; invariant equality required. |
 | IC-009 | 8 | Promote missing facet assignments or isovertex mappings from partial output to fatal errors. | Incomplete-mapping fixtures | Exit becomes 1 and no mesh is written. |
 | IC-010 | 8 | Report collapsed triangles as quality diagnostics while preserving mesh generation. | Degenerate-output fixtures | Mesh remains allowed; diagnostic count may increase. |
+| IC-011 | 8 | Preserve positive axis-aligned NRRD space directions as physical spacing and reject rotated, sheared, permuted, or reflected directions that the diagonal `GridTransform` cannot represent. | `axis_aligned_directions`, `rotated_direction`, `reflected_direction` | Representable metadata keeps topology and applies the diagonal transform once; unsupported orientation exits 1. |
 
 The extraction isovalue remains cast to `float` before scalar classification. A true-double
 classification change is explicitly deferred and is not registered by this implementation.

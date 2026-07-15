@@ -64,6 +64,27 @@ if(TARGET vdc_legacy_pipeline)
   vdc_configure_target(vdc-test-cycle-positioning-api)
   add_test(NAME unit.cycle_positioning_api COMMAND vdc-test-cycle-positioning-api)
   set_tests_properties(unit.cycle_positioning_api PROPERTIES LABELS unit)
+
+  add_executable(vdc-test-mesh-generation unit/test_mesh_generation.cpp)
+  target_link_libraries(vdc-test-mesh-generation PRIVATE vdc_legacy_pipeline Catch2::Catch2WithMain)
+  vdc_configure_target(vdc-test-mesh-generation)
+  add_test(NAME unit.mesh_generation COMMAND vdc-test-mesh-generation)
+  set_tests_properties(unit.mesh_generation PROPERTIES LABELS unit)
+endif()
+
+if(TARGET vdc_io)
+  add_executable(vdc-test-mesh-writers unit/test_mesh_writers.cpp)
+  target_include_directories(vdc-test-mesh-writers PRIVATE ${PROJECT_SOURCE_DIR}/src)
+  target_link_libraries(vdc-test-mesh-writers PRIVATE vdc_io Catch2::Catch2WithMain)
+  vdc_configure_target(vdc-test-mesh-writers)
+  add_test(NAME unit.mesh_writers COMMAND vdc-test-mesh-writers)
+  set_tests_properties(unit.mesh_writers PROPERTIES LABELS unit)
+
+  add_executable(vdc-test-nrrd-reader unit/test_nrrd_reader.cpp)
+  target_link_libraries(vdc-test-nrrd-reader PRIVATE vdc_io Catch2::Catch2WithMain)
+  vdc_configure_target(vdc-test-nrrd-reader)
+  add_test(NAME unit.nrrd_reader COMMAND vdc-test-nrrd-reader)
+  set_tests_properties(unit.nrrd_reader PROPERTIES LABELS unit)
 endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -105,6 +126,37 @@ if(TARGET vdc-del)
   )
   set_tests_properties(
     integration.isovertex_pass_parity
+    PROPERTIES
+      LABELS "integration;characterization"
+      TIMEOUT 300
+  )
+
+  add_test(
+    NAME integration.mesh_io_parity
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/support/check_mesh_io_snapshot.py
+      --binary $<TARGET_FILE:vdc-del>
+      --fixture-dir ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
+      --manifest ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/mesh_io/legacy_hashes.json
+  )
+  set_tests_properties(
+    integration.mesh_io_parity
+    PROPERTIES
+      LABELS "integration;characterization"
+      TIMEOUT 300
+  )
+
+  add_test(
+    NAME integration.timing_report_compat
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/support/check_timing_report.py
+      --binary $<TARGET_FILE:vdc-del>
+      --fixture ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sphere_float_gzip.nrrd
+  )
+  set_tests_properties(
+    integration.timing_report_compat
     PROPERTIES
       LABELS "integration;characterization"
       TIMEOUT 300

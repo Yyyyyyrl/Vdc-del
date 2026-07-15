@@ -1,6 +1,5 @@
 #include "processing/vdc_grid.h"
 #include "core/vdc_timing.h"
-#include "core/vdc_debug.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -203,121 +202,12 @@ bool boundary_crosses_isovalue(const vdc::ScalarGrid& grid, float isovalue)
 }
 
 
-//! @brief Converts raw data of type `T` into a float vector.
-/*!
- * @tparam T The type of the input data.
- * @param data_ptr Pointer to the input data.
- * @param total_size Total number of elements in the input data.
- * @return A `std::vector<float>` containing the converted data.
- */
-// Convert raw data to float vector
-template <typename T>
-std::vector<float> convert_to_float_vector(T *data_ptr, size_t total_size)
-{
-    std::vector<float> data(total_size);
-    for (size_t i = 0; i < total_size; ++i)
-        data[i] = static_cast<float>(data_ptr[i]);
-    return data;
-}
-
-// Load NRRD data
-vdc::ScalarGrid load_nrrd_data(const std::string &file_path)
-{
-    TimingStats& timer = TimingStats::getInstance();
-    timer.startTimer("Load NRRD file", "1. Load Data and Grid Formation");
-
-    Nrrd *nrrd = nrrdNew();
-    if (nrrdLoad(nrrd, file_path.c_str(), NULL))
-    {
-        char *err = biffGetDone(NRRD);
-        std::cerr << "Error reading NRRD file: " << err << std::endl;
-        free(err);
-        nrrdNuke(nrrd);
-        exit(1);
-    }
-
-    size_t total_size = nrrdElementNumber(nrrd);
-    const std::size_t nx = nrrd->axis[0].size;
-    const std::size_t ny = nrrd->axis[1].size;
-    const std::size_t nz = nrrd->axis[2].size;
-    auto sanitize_spacing = [](double spacing) -> float {
-        if (!std::isfinite(spacing) || spacing <= 0.0)
-            return 1.0f;
-        return static_cast<float>(spacing);
-    };
-
-    float dx = sanitize_spacing(nrrd->axis[0].spacing);
-    float dy = sanitize_spacing(nrrd->axis[1].spacing);
-    float dz = sanitize_spacing(nrrd->axis[2].spacing);
-    timer.stopTimer("Load NRRD file", "1. Load Data and Grid Formation");
-
-    timer.startTimer("Grid initialization", "1. Load Data and Grid Formation");
-    std::vector<float> values;
-
-    if (nrrd->type == nrrdTypeFloat)
-    {
-        float *data_ptr = static_cast<float *>(nrrd->data);
-        values = std::vector<float>(data_ptr, data_ptr + total_size);
-    }
-    else if (nrrd->type == nrrdTypeUChar)
-    {
-        unsigned char *data_ptr = static_cast<unsigned char *>(nrrd->data);
-        values = convert_to_float_vector(data_ptr, total_size);
-    }
-    else if (nrrd->type == nrrdTypeUShort)
-    {
-        unsigned short *data_ptr = static_cast<unsigned short *>(nrrd->data);
-        values = convert_to_float_vector(data_ptr, total_size);
-    }
-    else
-    {
-        std::cerr << "Unsupported NRRD data type." << std::endl;
-        nrrdNuke(nrrd);
-        exit(1);
-    }
-
-    nrrdNuke(nrrd);
-
-    vdc::ScalarGrid grid(
-        vdc::GridShape{{
-            nx,
-            ny,
-            nz}},
-        vdc::GridTransform{{0.0, 0.0, 0.0}, {dx, dy, dz}},
-        std::move(values));
-    timer.stopTimer("Grid initialization", "1. Load Data and Grid Formation");
-
-    const int grid_nx = grid_sample_count(grid, 0);
-    const int grid_ny = grid_sample_count(grid, 1);
-    const int grid_nz = grid_sample_count(grid, 2);
-    const float phys_max_x = (grid_nx - 1) * grid_physical_spacing(grid, 0);
-    const float phys_max_y = (grid_ny - 1) * grid_physical_spacing(grid, 1);
-    const float phys_max_z = (grid_nz - 1) * grid_physical_spacing(grid, 2);
-
-    if (indicator) {
-        std::cout << "Grid dimensions: " << grid_nx << "x" << grid_ny << "x" << grid_nz << "\n";
-        std::cout << "Physical spacing: dx=" << grid_physical_spacing(grid, 0)
-                  << ", dy=" << grid_physical_spacing(grid, 1)
-                  << ", dz=" << grid_physical_spacing(grid, 2) << "\n";
-        std::cout << "Internal spacing (grid units): dx=1, dy=1, dz=1\n";
-        std::cout << "Bounds (grid units): [0, " << grid_index_max(grid, 0) << "] x [0, "
-                  << grid_index_max(grid, 1) << "] x [0, " << grid_index_max(grid, 2) << "]\n";
-        std::cout << "Bounds (physical): [0, " << phys_max_x << "] x [0, "
-                  << phys_max_y << "] x [0, " << phys_max_z << "]\n";
-    }
-
-    return grid;
-}
-
 // Supersample grid
 vdc::ScalarGrid supersample_grid(const vdc::ScalarGrid &grid, int n)
 {
     TimingStats& timer = TimingStats::getInstance();
     timer.startTimer("Supersample", "1. Load Data and Grid Formation");
 
-    const int grid_nx = grid_sample_count(grid, 0);
-    const int grid_ny = grid_sample_count(grid, 1);
-    const int grid_nz = grid_sample_count(grid, 2);
     int nx2 = supersampled_axis_count(grid.shape().sample_counts[0], n);
     int ny2 = supersampled_axis_count(grid.shape().sample_counts[1], n);
     int nz2 = supersampled_axis_count(grid.shape().sample_counts[2], n);

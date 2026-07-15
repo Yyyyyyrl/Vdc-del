@@ -10,7 +10,8 @@
 
 #include "core/vdc_utilities.h"
 #include "core/vdc_debug.h"
-#include "vdc_io.h"
+#include "vdc/mesh_io.h"
+#include "vdc/nrrd_reader.h"
 #include "core/vdc_commandline.h"
 #include "processing/vdc_func.h"
 #include <cstdlib>

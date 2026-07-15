@@ -99,7 +99,6 @@ vdc::Error cycle_resolution_error(
     const vdc::cycles::CycleTopology& topology)
 {
     using vdc::cycles::FacetKey;
-    using vdc::cycles::FacetKeyHash;
     using vdc::cycles::FacetVertexKey;
     using vdc::cycles::StrongIdHash;
     using vdc::cycles::VertexId;
@@ -114,6 +113,7 @@ vdc::Error cycle_resolution_error(
 
     std::unordered_set<VertexId, StrongIdHash<VertexId>> owner_ids;
     owner_ids.reserve(owners.size());
+    std::vector<FacetKey> owner_facets;
     std::size_t expected_assignment_count = 0;
     for (Vertex_handle owner : owners) {
         const VertexId owner_id = owner->info().metadata.id;
@@ -142,8 +142,10 @@ vdc::Error cycle_resolution_error(
         for (const vdc::cycles::Cycle& cycle : *cycles) {
             owner_facet_count += cycle.facets.size();
         }
-        std::unordered_set<FacetKey, FacetKeyHash> owner_facets;
-        owner_facets.reserve(owner_facet_count);
+        owner_facets.clear();
+        if (owner_facets.capacity() < owner_facet_count) {
+            owner_facets.reserve(owner_facet_count);
+        }
 
         for (std::size_t cycle_index = 0;
              cycle_index < cycles->size(); ++cycle_index) {
@@ -183,7 +185,9 @@ vdc::Error cycle_resolution_error(
                          "facet_cell=" + std::to_string(facet.cell.value),
                          "facet=" + std::to_string(facet.facet_index)});
                 }
-                if (!owner_facets.insert(facet).second) {
+                if (std::find(
+                        owner_facets.begin(), owner_facets.end(), facet) !=
+                    owner_facets.end()) {
                     return cycle_resolution_error(
                         "A facet repeats in an owner's explicit cycles",
                         {"owner=" + std::to_string(owner_id.value),
@@ -191,6 +195,7 @@ vdc::Error cycle_resolution_error(
                          "facet_cell=" + std::to_string(facet.cell.value),
                          "facet=" + std::to_string(facet.facet_index)});
                 }
+                owner_facets.push_back(facet);
 
                 Cell_handle cell = lookup_cell(
                     cell_by_index, facet.cell.legacy_value());

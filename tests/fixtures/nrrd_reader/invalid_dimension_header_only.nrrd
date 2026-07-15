@@ -1,0 +1,9 @@
+NRRD0005
+type: float
+dimension: 2
+sizes: 2 2
+spacings: 1 1
+endian: little
+encoding: raw
+
+0

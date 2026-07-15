@@ -14,7 +14,9 @@
 #include "processing/vdc_refinement.h"
 #include "processing/vdc_sep_isov.h"
 #include "processing/vdc_site_select.h"
-#include "vdc_io.h"
+#include "mesh/mesh_generation.h"
+#include "vdc/mesh_io.h"
+#include "vdc/nrrd_reader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +34,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 //! @brief Print program header
@@ -42,6 +45,59 @@ void print_header() {
 }
 
 namespace {
+
+class DiagnosticCollector final : public vdc::DiagnosticSink {
+public:
+    void report(const vdc::Diagnostic& diagnostic) override
+    {
+        diagnostics.push_back(diagnostic);
+    }
+
+    std::vector<vdc::Diagnostic> diagnostics;
+};
+
+void render_diagnostics(const std::vector<vdc::Diagnostic>& diagnostics)
+{
+    for (const vdc::Diagnostic& diagnostic : diagnostics) {
+        const char* label = "Info";
+        if (diagnostic.severity == vdc::DiagnosticSeverity::Warning) {
+            label = "Warning";
+        } else if (diagnostic.severity == vdc::DiagnosticSeverity::Error) {
+            label = "Error";
+        }
+        std::cerr << label << " [" << diagnostic.code << "]: "
+                  << diagnostic.message << "\n";
+        for (const std::string& context : diagnostic.context) {
+            std::cerr << "  " << context << "\n";
+        }
+    }
+}
+
+void print_legacy_grid_metadata(const vdc::ScalarGrid& grid)
+{
+    const int nx = grid_sample_count(grid, 0);
+    const int ny = grid_sample_count(grid, 1);
+    const int nz = grid_sample_count(grid, 2);
+    const float physical_max_x =
+        static_cast<float>(nx - 1) * grid_physical_spacing(grid, 0);
+    const float physical_max_y =
+        static_cast<float>(ny - 1) * grid_physical_spacing(grid, 1);
+    const float physical_max_z =
+        static_cast<float>(nz - 1) * grid_physical_spacing(grid, 2);
+
+    std::cout << "Grid dimensions: " << nx << "x" << ny << "x" << nz << "\n";
+    std::cout << "Physical spacing: dx=" << grid_physical_spacing(grid, 0)
+              << ", dy=" << grid_physical_spacing(grid, 1)
+              << ", dz=" << grid_physical_spacing(grid, 2) << "\n";
+    std::cout << "Internal spacing (grid units): dx=1, dy=1, dz=1\n";
+    std::cout << "Bounds (grid units): [0, " << grid_index_max(grid, 0)
+              << "] x [0, " << grid_index_max(grid, 1) << "] x [0, "
+              << grid_index_max(grid, 2) << "]\n";
+    // Preserve the legacy progress text. The physical mesh itself now applies
+    // the supported NRRD origin once at the final conversion boundary.
+    std::cout << "Bounds (physical): [0, " << physical_max_x << "] x [0, "
+              << physical_max_y << "] x [0, " << physical_max_z << "]\n";
+}
 
 struct CycleAssignmentSnapshot {
     int cell = -1;
@@ -215,9 +271,44 @@ int main(int argc, char* argv[]) {
         std::cout << "Loading grid data...\n";
     }
 
-    vdc::ScalarGrid grid = load_nrrd_data(param.file_path);
+    DiagnosticCollector input_diagnostics;
+    TimingStats::getInstance().startTimer(
+        "Load NRRD file", "1. Load Data and Grid Formation");
+    auto loaded_grid = vdc::read_nrrd(param.file_path, &input_diagnostics);
+    if (!loaded_grid) {
+        const vdc::Error& error = loaded_grid.error();
+        const auto teem_detail = std::find_if(
+            error.context.begin(),
+            error.context.end(),
+            [](const std::string& value) {
+                return value.rfind("teem_error=", 0) == 0;
+            });
+        if (error.code == vdc::ErrorCode::UnsupportedNrrdType) {
+            std::cerr << "Unsupported NRRD data type.\n";
+        } else if (teem_detail != error.context.end()) {
+            std::cerr << "Error reading NRRD file: "
+                      << teem_detail->substr(
+                             std::string("teem_error=").size())
+                      << "\n\n";
+        } else {
+            std::cerr << "Error reading NRRD file: " << error.message << "\n";
+            for (const std::string& context : error.context) {
+                std::cerr << "  " << context << "\n";
+            }
+        }
+        return 1;
+    }
+    TimingStats::getInstance().stopTimer(
+        "Load NRRD file", "1. Load Data and Grid Formation");
+    TimingStats::getInstance().startTimer(
+        "Grid initialization", "1. Load Data and Grid Formation");
+    vdc::ScalarGrid grid = std::move(loaded_grid).value();
+    TimingStats::getInstance().stopTimer(
+        "Grid initialization", "1. Load Data and Grid Formation");
+    render_diagnostics(input_diagnostics.diagnostics);
 
     if (!param.terse) {
+        print_legacy_grid_metadata(grid);
         std::cout << "  Grid dimensions: "
                   << grid_sample_count(grid, 0) << " x "
                   << grid_sample_count(grid, 1) << " x "
@@ -644,25 +735,58 @@ int main(int argc, char* argv[]) {
         std::cout << "\nGenerating isosurface triangles...\n";
     }
 
-    DelaunayIsosurface iso_surface;
-    generate_isosurface_triangles(dt, cycle_topology, iso_surface);
-
-    // Set vertex scale from physical spacing for correct output with non-uniform grids
-    iso_surface.vertex_scale = {
-        grid_physical_spacing(grid, 0),
-        grid_physical_spacing(grid, 1),
-        grid_physical_spacing(grid, 2)};
-
-    if (!param.dump_isovertex_map.empty()) {
-        vdc_debug::dump_isovertex_map_txt(param.dump_isovertex_map, iso_surface);
+    DiagnosticCollector mesh_diagnostics;
+    auto index_mesh_result = vdc::mesh::build_surface_mesh(
+        dt,
+        cycle_topology,
+        cycle_positions.value().positions,
+        &mesh_diagnostics);
+    if (!index_mesh_result) {
+        std::cerr << "Error: " << index_mesh_result.error().message << "\n";
+        for (const std::string& context : index_mesh_result.error().context) {
+            std::cerr << "  " << context << "\n";
+        }
+        return 1;
     }
+    vdc::Mesh index_mesh = std::move(index_mesh_result).value();
 
-    if (param.multi_isov_trace && !multi_isov_trace_dir.empty()) {
-        vdc_debug::dump_duplicate_isovertex_positions(multi_isov_trace_dir, iso_surface);
+    // The legacy debug writers still need owner/cycle metadata. Keep their
+    // compatibility view off the normal output path until Package 9 moves the
+    // research dumps onto neutral trace events.
+    const bool needs_legacy_debug_mesh =
+        debug || !param.dump_isovertex_map.empty() ||
+        (param.multi_isov_trace && !multi_isov_trace_dir.empty());
+    if (needs_legacy_debug_mesh) {
+        DelaunayIsosurface debug_surface;
+        generate_isosurface_triangles(dt, cycle_topology, debug_surface);
+        debug_surface.vertex_scale = {
+            grid_physical_spacing(grid, 0),
+            grid_physical_spacing(grid, 1),
+            grid_physical_spacing(grid, 2)};
+        if (!param.dump_isovertex_map.empty()) {
+            vdc_debug::dump_isovertex_map_txt(
+                param.dump_isovertex_map, debug_surface);
+        }
+        if (param.multi_isov_trace && !multi_isov_trace_dir.empty()) {
+            vdc_debug::dump_duplicate_isovertex_positions(
+                multi_isov_trace_dir, debug_surface);
+        }
     }
+    render_diagnostics(mesh_diagnostics.diagnostics);
 
-    const size_t num_vertices = iso_surface.num_vertices();
-    const size_t num_triangles = iso_surface.num_triangles();
+    auto physical_mesh_result = vdc::mesh::convert_mesh_to_physical_coordinates(
+        std::move(index_mesh), grid.transform());
+    if (!physical_mesh_result) {
+        std::cerr << "Error: " << physical_mesh_result.error().message << "\n";
+        for (const std::string& context : physical_mesh_result.error().context) {
+            std::cerr << "  " << context << "\n";
+        }
+        return 1;
+    }
+    vdc::Mesh surface_mesh = std::move(physical_mesh_result).value();
+
+    const size_t num_vertices = surface_mesh.vertices.size();
+    const size_t num_triangles = surface_mesh.triangles.size();
 
     if (!param.terse) {
         std::cout << "  Generated " << num_vertices << " vertices\n";
@@ -693,12 +817,10 @@ int main(int argc, char* argv[]) {
         std::cout << "\nWriting output to " << output_filename << "...\n";
     }
 
-    bool wrote_ok = false;
-    if (param.output_format == "ply") {
-        wrote_ok = write_ply_delaunay(output_filename, iso_surface);
-    } else {
-        wrote_ok = write_off_delaunay(output_filename, iso_surface);
-    }
+    const vdc::Result<void> write_result =
+        param.output_format == "ply"
+            ? vdc::write_ply(output_filename, surface_mesh)
+            : vdc::write_off(output_filename, surface_mesh);
 
     TimingStats::getInstance().stopTimer("Output", "Total");
 
@@ -707,7 +829,11 @@ int main(int argc, char* argv[]) {
     // ========================================================================
     TimingStats::getInstance().stopTimer("Total", "");
 
-    if (!wrote_ok) {
+    if (!write_result) {
+        // Keep the established CLI text while the structured error retains
+        // the precise open/write/flush/rename failure context.
+        std::cerr << "Error: Could not open file " << output_filename
+                  << " for writing.\n";
         return 1;
     }
 

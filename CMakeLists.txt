@@ -48,9 +48,21 @@ vdc_configure_target(vdc_pipeline)
 if(VDC_BUILD_EXTRACTOR)
   find_package(Teem REQUIRED)
 
-  # Transitional target for Packages 2-4. It is deliberately named legacy:
-  # the final vdc_core/vdc_geometry/vdc_pipeline/vdc_io graph is established
-  # only after Teem and CGAL types are removed from the current shared headers.
+  add_library(vdc_io STATIC
+    src/io/mesh_writer.cpp
+    src/io/nrrd_reader.cpp
+    src/io/off_writer.cpp
+    src/io/ply_writer.cpp
+  )
+  target_include_directories(vdc_io
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_link_libraries(vdc_io PUBLIC vdc_core PRIVATE Teem::Teem)
+  vdc_configure_target(vdc_io)
+
+  # Transitional target retained while the remaining CGAL-backed stages move
+  # behind the public extraction API.
   add_library(vdc_legacy_pipeline STATIC
     src/core/vdc_commandline.cpp
     src/core/vdc_utilities.cpp
@@ -68,16 +80,16 @@ if(VDC_BUILD_EXTRACTOR)
     src/cycles/cycle_positioning.cpp
     src/cycles/cycle_resolution.cpp
     src/cycles/cycle_validation.cpp
+    src/mesh/mesh_generation.cpp
     src/processing/vdc_del_cycles.cpp
     src/processing/vdc_del_triangles.cpp
-    src/vdc_io.cpp
   )
   target_include_directories(vdc_legacy_pipeline PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-  target_link_libraries(vdc_legacy_pipeline PUBLIC vdc_pipeline Teem::Teem)
+  target_link_libraries(vdc_legacy_pipeline PUBLIC vdc_pipeline)
   vdc_configure_target(vdc_legacy_pipeline)
 
   add_executable(vdc-del src/vdc_del_main.cpp)
-  target_link_libraries(vdc-del PRIVATE vdc_legacy_pipeline)
+  target_link_libraries(vdc-del PRIVATE vdc_legacy_pipeline vdc_io)
   vdc_configure_target(vdc-del)
 endif()
 

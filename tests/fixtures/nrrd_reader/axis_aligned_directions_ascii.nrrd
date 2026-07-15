@@ -1,0 +1,10 @@
+NRRD0005
+type: float
+dimension: 3
+space dimension: 3
+sizes: 2 2 2
+space directions: (0.1000000001,0,0) (0,1.25,0) (0,0,2.5)
+space origin: (-3,4,10)
+encoding: ascii
+
+0 1 2 3 4 5 6 7

@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "signature_contract": {
+    "byte_sha256": "SHA-256 of the complete tracked mesh file",
+    "vertex_lines_sha256": "SHA-256 of exact ordered vertex records with original line endings",
+    "face_lines_sha256": "SHA-256 of exact ordered face records with original line endings",
+    "face_order_sha256": "SHA-256 of ordered index triples encoded as a,b,c followed by LF"
+  },
+  "cases": [
+    {
+      "name": "sphere_float_gzip_off",
+      "fixture": "sphere_float_gzip.nrrd",
+      "isovalue": "2",
+      "output_format": "off",
+      "output_filename": "mesh.off",
+      "golden": "sphere_float_gzip_legacy.off",
+      "snapshot": {
+        "byte_sha256": "114a4dde1346c242482580b6af286dd314180a5e58d559d5f7029837774f70d7",
+        "byte_size": 3983,
+        "vertex_count": 74,
+        "face_count": 144,
+        "bounds": {
+          "min": [0.63641119, 0.63641119, 0.63641119],
+          "max": [4.36358881, 4.36358881, 4.36358881]
+        },
+        "vertex_lines_sha256": "c83187b63cc9624ac1dee9ad22df8be0ffc165026530b1444af3420e11e63953",
+        "face_lines_sha256": "2522e4e3ab842d96db7f4045086ea2d02c2fd866dd057cf0d87273c552f3dfb1",
+        "face_order_sha256": "a24f61165b7821e576e4d2f95cf9c33e2c723aadf4674965055d32f8c2d352a3",
+        "first_faces": [[7, 19, 21], [1, 0, 17], [15, 0, 1], [13, 8, 18]],
+        "last_faces": [[72, 5, 66], [65, 73, 67], [65, 5, 73], [69, 67, 12]]
+      }
+    },
+    {
+      "name": "plane_uchar_ply",
+      "fixture": "plane_uchar.nrrd",
+      "isovalue": "25",
+      "output_format": "ply",
+      "output_filename": "mesh.ply",
+      "golden": "plane_uchar_legacy.ply",
+      "snapshot": {
+        "byte_sha256": "cfeb954c20d2d6c05af9256d4ffbaa7812a983960ed7165e1be32b3c58de4397",
+        "byte_size": 5508,
+        "vertex_count": 98,
+        "face_count": 192,
+        "bounds": {
+          "min": [0.62391749, 0.46357346, 0.35802745],
+          "max": [4.66589903, 4.65066527, 4.59272347]
+        },
+        "vertex_lines_sha256": "e765913557afffca0718def8e180701575a02375a95a0cd2449a024ca053cf9b",
+        "face_lines_sha256": "d7a5a4cc36cbf4046b84e47792f92f512bba9ca18fa332801cbf8e76b39190df",
+        "face_order_sha256": "89198afe6d1699d461c9f0846de670f043aa957c6c6a05d2fad3b7fbc26c7109",
+        "first_faces": [[26, 82, 13], [70, 42, 73], [70, 44, 42], [5, 4, 50]],
+        "last_faces": [[58, 95, 59], [58, 59, 7], [94, 95, 58], [94, 93, 95]]
+      }
+    },
+    {
+      "name": "nonuniform_origin_off",
+      "fixture": "nonuniform_origin_float.nrrd",
+      "isovalue": "2",
+      "output_format": "off",
+      "output_filename": "mesh.off",
+      "golden": "nonuniform_origin_corrected.off",
+      "legacy_golden": "nonuniform_origin_legacy.off",
+      "intended_change": "IC-001",
+      "snapshot": {
+        "byte_sha256": "b601aec7fbfe21ddfd2bcba8cdcf2ffd02b047bdfb3b3f841fb94856c6423e0b",
+        "byte_size": 4131,
+        "vertex_count": 74,
+        "face_count": 144,
+        "bounds": {
+          "min": [-2.6817944, 4.79551399, 11.27282238],
+          "max": [-0.8182056, 9.45448601, 18.72717762]
+        },
+        "vertex_lines_sha256": "b6a770a89b52aff73ba7af0ff6f3c4b72784956cf20a751de5b5e391bbff5840",
+        "face_lines_sha256": "2522e4e3ab842d96db7f4045086ea2d02c2fd866dd057cf0d87273c552f3dfb1",
+        "face_order_sha256": "a24f61165b7821e576e4d2f95cf9c33e2c723aadf4674965055d32f8c2d352a3",
+        "first_faces": [[7, 19, 21], [1, 0, 17], [15, 0, 1], [13, 8, 18]],
+        "last_faces": [[72, 5, 66], [65, 73, 67], [65, 5, 73], [69, 67, 12]]
+      }
+    }
+  ],
+  "output_open_failure": {
+    "fixture": "sphere_float_gzip.nrrd",
+    "isovalue": "2",
+    "output_format": "off",
+    "returncode": 1,
+    "normalized_stderr": "Error: Could not open file <OUTPUT> for writing.\n",
+    "normalized_stdout_suffix": "\nWriting output to <OUTPUT>...\n",
+    "normalized_stdout_sha256": "5c663c4d0ce418e6f398f900c284e2ca7e3a0fcdf2fefe94380b234118426871",
+    "normalized_stdout_size": 916,
+    "forbidden_stdout": ["Wrote output to file:"],
+    "target_exists_after": false,
+    "parent_exists_after": false,
+    "sentinel_text": "legacy-sentinel\n",
+    "sentinel_sha256": "1bf84fec72db3e64c8db4e4add5d1a5b1f2ccc1e4870aa95745ccaa05859c0c3"
+  }
+}

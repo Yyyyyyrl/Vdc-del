@@ -235,7 +235,11 @@ def characterize(binary: pathlib.Path, fixture_dir: pathlib.Path, matrix_path: p
     return manifest
 
 
-def compare_manifests(baseline: pathlib.Path, candidate: pathlib.Path) -> int:
+def compare_manifests(
+    baseline: pathlib.Path,
+    candidate: pathlib.Path,
+    allowed_deviations: set[str] | None = None,
+) -> int:
     before = json.loads(baseline.read_text(encoding="utf-8"))
     after = json.loads(candidate.read_text(encoding="utf-8"))
     before_cases = {case["name"]: comparable(case) for case in before["cases"]}
@@ -244,8 +248,15 @@ def compare_manifests(baseline: pathlib.Path, candidate: pathlib.Path) -> int:
     for name in sorted(before_cases.keys() | after_cases.keys()):
         if before_cases.get(name) != after_cases.get(name):
             deviations.append(name)
-    print(json.dumps({"deviations": deviations}, indent=2))
-    return 1 if deviations else 0
+    allowed = allowed_deviations or set()
+    registered = [name for name in deviations if name in allowed]
+    unregistered = [name for name in deviations if name not in allowed]
+    print(json.dumps({
+        "deviations": deviations,
+        "registered_deviations": registered,
+        "unregistered_deviations": unregistered,
+    }, indent=2))
+    return 1 if unregistered else 0
 
 
 def ensure_fixtures(fixture_dir: pathlib.Path) -> None:
@@ -269,10 +280,21 @@ def main() -> int:
     compare_parser = subparsers.add_parser("compare")
     compare_parser.add_argument("--baseline", required=True, type=pathlib.Path)
     compare_parser.add_argument("--candidate", required=True, type=pathlib.Path)
+    compare_parser.add_argument(
+        "--allow-deviation",
+        action="append",
+        default=[],
+        metavar="CASE",
+        help="Permit a pre-registered characterization case deviation",
+    )
 
     args = parser.parse_args()
     if args.command == "compare":
-        return compare_manifests(args.baseline, args.candidate)
+        return compare_manifests(
+            args.baseline,
+            args.candidate,
+            set(args.allow_deviation),
+        )
 
     binary = args.binary.resolve()
     fixture_dir = args.fixture_dir.resolve()

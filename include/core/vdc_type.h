@@ -24,7 +24,6 @@
 #include <algorithm>   // Common algorithms like sort(), min(), max().
 #include <cstddef>     // Definitions for size_t, ptrdiff_t, etc.
 #include <cstring>     // C-style string operations.
-#include <teem/nrrd.h> // Teem library for handling NRRD data files.
 #include <iomanip>     // For formatted output (e.g., precision control).
 #include <variant>
 #include <ctime>       // For time-related functions and data types. ( clock )
