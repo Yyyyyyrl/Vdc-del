@@ -1,12 +1,13 @@
 #include "cycles/cycle_topology.h"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace vdc::cycles {
 namespace {
@@ -58,10 +59,39 @@ const char* closure_name(CycleClosure closure) noexcept
     return "invalid";
 }
 
-struct RankedSuccessor {
-    std::size_t target = 0;
+struct IndexedFacet {
+    FacetKey facet;
+    std::size_t index = 0;
+};
+
+struct LinkKey {
+    std::size_t from = 0;
+    std::size_t to = 0;
     std::size_t rank = 0;
 };
+
+struct FacetWalkState {
+    std::size_t incoming_link_count = 0;
+    std::size_t outgoing_link_count = 0;
+    std::size_t best_successor = 0;
+    std::size_t best_rank = std::numeric_limits<std::size_t>::max();
+    bool assigned = false;
+    bool in_current_walk = false;
+};
+
+bool link_key_less(const LinkKey &first, const LinkKey &second) noexcept {
+    if (first.from != second.from) {
+        return first.from < second.from;
+    }
+    if (first.to != second.to) {
+        return first.to < second.to;
+    }
+    return first.rank < second.rank;
+}
+
+bool link_key_equal(const LinkKey &first, const LinkKey &second) noexcept {
+    return first.from == second.from && first.to == second.to && first.rank == second.rank;
+}
 
 } // namespace
 
@@ -81,6 +111,20 @@ const Cycle* CycleTopology::cycle(VertexId owner, CycleId id) const noexcept
     return candidate.id == id && candidate.owner == owner ? &candidate : nullptr;
 }
 
+const Cycle *CycleTopology::containing_cycle(VertexId owner, FacetKey facet) const noexcept {
+    const std::vector<Cycle> *owner_cycles = cycles(owner);
+    if (owner_cycles == nullptr || owner_cycles->empty()) {
+        return nullptr;
+    }
+    for (const Cycle &candidate : *owner_cycles) {
+        if (std::find(candidate.facets.begin(), candidate.facets.end(), facet) !=
+            candidate.facets.end()) {
+            return &candidate;
+        }
+    }
+    return nullptr;
+}
+
 const CycleAssignment* CycleTopology::assignment(FacetVertexKey key) const noexcept
 {
     const auto iterator = facet_assignments.find(key);
@@ -94,7 +138,10 @@ Result<std::vector<Cycle>> build_cycles_for_vertex(const VertexCycleInput& input
     }
 
     const std::size_t facet_count = input.facets.size();
-    std::unordered_map<FacetKey, std::size_t, FacetKeyHash> facet_to_index;
+    // Delaunay owner fans are small. A sorted contiguous lookup avoids the node allocation and
+    // rehashing cost of constructing an unordered map for every active owner while retaining
+    // deterministic validation of duplicate facets in input order.
+    std::vector<IndexedFacet> facet_to_index;
     facet_to_index.reserve(facet_count);
     for (std::size_t index = 0; index < facet_count; ++index) {
         const FacetVertexKey key = input.facets[index];
@@ -104,93 +151,115 @@ Result<std::vector<Cycle>> build_cycles_for_vertex(const VertexCycleInput& input
                 {facet_context(key.facet),
                  "slot=" + std::to_string(static_cast<unsigned int>(key.vertex_slot))});
         }
-        if (!facet_to_index.emplace(key.facet, index).second) {
+        const auto position = std::lower_bound(
+            facet_to_index.begin(), facet_to_index.end(), key.facet,
+            [](const IndexedFacet &candidate, FacetKey facet) { return candidate.facet < facet; });
+        if (position != facet_to_index.end() && position->facet == key.facet) {
             return topology_error(
                 "A facet repeats in the incident-facet list", {facet_context(key.facet)});
         }
+        facet_to_index.insert(position, IndexedFacet{key.facet, index});
     }
 
-    std::vector<std::vector<RankedSuccessor>> successors(facet_count);
-    std::vector<std::size_t> incoming_link_counts(facet_count, 0U);
-    std::set<std::tuple<std::size_t, std::size_t, std::size_t>> unique_links;
+    const auto find_facet_index = [&](FacetKey facet) {
+        const auto position = std::lower_bound(facet_to_index.begin(), facet_to_index.end(), facet,
+                                               [](const IndexedFacet &candidate, FacetKey sought) {
+                                                   return candidate.facet < sought;
+                                               });
+        return position == facet_to_index.end() || position->facet != facet
+                   ? std::numeric_limits<std::size_t>::max()
+                   : position->index;
+    };
+
+    std::vector<FacetWalkState> states(facet_count);
+    std::vector<LinkKey> unique_links;
+    unique_links.reserve(input.ordered_links.size());
     for (const OrderedFacetLink& link : input.ordered_links) {
         if (!valid_facet(link.from) || !valid_facet(link.to)) {
             return topology_error("An ordered link contains an invalid facet key");
         }
-        const auto from = facet_to_index.find(link.from);
-        const auto to = facet_to_index.find(link.to);
-        if (from == facet_to_index.end() || to == facet_to_index.end()) {
+        const std::size_t from = find_facet_index(link.from);
+        const std::size_t to = find_facet_index(link.to);
+        if (from == std::numeric_limits<std::size_t>::max() ||
+            to == std::numeric_limits<std::size_t>::max()) {
             return topology_error(
                 "An ordered link references a facet not incident on the owner");
         }
-        if (!unique_links.emplace(from->second, to->second, link.rank).second) {
+
+        const LinkKey key{from, to, link.rank};
+        const auto duplicate =
+            std::lower_bound(unique_links.begin(), unique_links.end(), key, link_key_less);
+        if (duplicate != unique_links.end() && link_key_equal(*duplicate, key)) {
             return topology_error(
                 "An ordered facet link is duplicated exactly",
                 {facet_context(link.from), facet_context(link.to),
                  "rank=" + std::to_string(link.rank)});
         }
-        successors[from->second].push_back(RankedSuccessor{to->second, link.rank});
-        ++incoming_link_counts[to->second];
-    }
+        unique_links.insert(duplicate, key);
 
-    for (auto& facet_successors : successors) {
-        std::stable_sort(facet_successors.begin(), facet_successors.end(),
-                         [](const RankedSuccessor& first, const RankedSuccessor& second) {
-                             return first.rank < second.rank;
-                         });
+        FacetWalkState &from_state = states[from];
+        if (from_state.outgoing_link_count == 0U || link.rank < from_state.best_rank) {
+            from_state.best_successor = to;
+            from_state.best_rank = link.rank;
+        }
+        ++from_state.outgoing_link_count;
+        ++states[to].incoming_link_count;
     }
 
     if (facet_count == 0U) {
         return std::vector<Cycle>{};
     }
 
-    std::vector<bool> assigned(facet_count, false);
-    std::vector<bool> in_current_walk(facet_count, false);
     std::vector<Cycle> cycles;
+    std::vector<std::size_t> walk;
+    walk.reserve(facet_count);
     // Owner-local IDs and facet order are externally observable. Seed walks
     // in incident-facet input order and follow the lowest-rank successor.
     for (std::size_t seed = 0; seed < facet_count; ++seed) {
-        if (assigned[seed]) {
+        if (states[seed].assigned) {
             continue;
         }
 
-        Cycle cycle{CycleId{cycles.size()}, input.owner, {}, CycleClosure::Open};
-        std::vector<std::size_t> walk;
+        walk.clear();
         bool encountered_branch = false;
         CycleClosure terminal_closure = CycleClosure::Open;
         std::size_t current = seed;
         while (true) {
-            if (in_current_walk[current]) {
-                encountered_branch = encountered_branch || successors[current].size() > 1U ||
-                                     incoming_link_counts[current] > 1U;
+            FacetWalkState &state = states[current];
+            if (state.in_current_walk) {
+                encountered_branch = encountered_branch || state.outgoing_link_count > 1U ||
+                                     state.incoming_link_count > 1U;
                 terminal_closure = current == seed ? CycleClosure::Closed : CycleClosure::Open;
                 break;
             }
-            if (assigned[current]) {
-                encountered_branch = encountered_branch || successors[current].size() > 1U ||
-                                     incoming_link_counts[current] > 1U;
+            if (state.assigned) {
+                encountered_branch = encountered_branch || state.outgoing_link_count > 1U ||
+                                     state.incoming_link_count > 1U;
                 terminal_closure = CycleClosure::Open;
                 break;
             }
 
-            assigned[current] = true;
-            in_current_walk[current] = true;
+            state.assigned = true;
+            state.in_current_walk = true;
             walk.push_back(current);
-            cycle.facets.push_back(input.facets[current].facet);
 
-            const auto& facet_successors = successors[current];
-            encountered_branch = encountered_branch || facet_successors.size() > 1U ||
-                                 incoming_link_counts[current] > 1U;
-            if (facet_successors.empty()) {
+            encountered_branch = encountered_branch || state.outgoing_link_count > 1U ||
+                                 state.incoming_link_count > 1U;
+            if (state.outgoing_link_count == 0U) {
                 terminal_closure = CycleClosure::Open;
                 break;
             }
-            current = facet_successors.front().target;
+            current = state.best_successor;
         }
         for (std::size_t index : walk) {
-            in_current_walk[index] = false;
+            states[index].in_current_walk = false;
         }
 
+        Cycle cycle{CycleId{cycles.size()}, input.owner, {}, CycleClosure::Open};
+        cycle.facets.reserve(walk.size());
+        for (std::size_t index : walk) {
+            cycle.facets.push_back(input.facets[index].facet);
+        }
         cycle.closure = encountered_branch ? CycleClosure::Branched : terminal_closure;
         cycles.push_back(std::move(cycle));
     }
@@ -201,6 +270,16 @@ Result<std::vector<Cycle>> build_cycles_for_vertex(const VertexCycleInput& input
 Result<CycleTopology> build_cycle_topology(const std::vector<VertexCycleInput>& inputs)
 {
     CycleTopology topology;
+    std::size_t total_facet_count = 0;
+    for (const VertexCycleInput &input : inputs) {
+        if (total_facet_count > std::numeric_limits<std::size_t>::max() - input.facets.size()) {
+            return topology_error("Cycle input facet count overflows size_t");
+        }
+        total_facet_count += input.facets.size();
+    }
+    topology.cycles_by_vertex.reserve(inputs.size());
+    topology.facet_assignments.reserve(total_facet_count);
+
     for (const VertexCycleInput& input : inputs) {
         if (topology.cycles_by_vertex.find(input.owner) != topology.cycles_by_vertex.end()) {
             return topology_error("Cycle input repeats an owner vertex",
@@ -213,16 +292,38 @@ Result<CycleTopology> build_cycle_topology(const std::vector<VertexCycleInput>& 
         }
         std::vector<Cycle> owner_cycles = std::move(cycles_result).value();
 
-        std::unordered_map<FacetKey, CycleId, FacetKeyHash> facet_to_cycle;
+        if (owner_cycles.size() == 1U) {
+            // build_cycles_for_vertex() guarantees complete, unique facet coverage. Avoid
+            // allocating and sorting a reverse lookup for the overwhelmingly common one-cycle
+            // owner while retaining input-order assignment insertion.
+            const CycleId cycle_id = owner_cycles.front().id;
+            for (FacetVertexKey key : input.facets) {
+                if (!topology.facet_assignments.emplace(key, CycleAssignment{input.owner, cycle_id})
+                         .second) {
+                    return topology_error(
+                        "A facet-vertex key has more than one assignment",
+                        {facet_context(key.facet),
+                         "slot=" + std::to_string(static_cast<unsigned int>(key.vertex_slot))});
+                }
+            }
+            topology.cycles_by_vertex.emplace(input.owner, std::move(owner_cycles));
+            continue;
+        }
+
+        std::vector<std::pair<FacetKey, CycleId>> facet_to_cycle;
         facet_to_cycle.reserve(input.facets.size());
         for (const Cycle& cycle : owner_cycles) {
             for (FacetKey facet : cycle.facets) {
-                facet_to_cycle.emplace(facet, cycle.id);
+                facet_to_cycle.emplace_back(facet, cycle.id);
             }
         }
+        std::sort(facet_to_cycle.begin(), facet_to_cycle.end(),
+                  [](const auto &first, const auto &second) { return first.first < second.first; });
         for (FacetVertexKey key : input.facets) {
-            const auto cycle = facet_to_cycle.find(key.facet);
-            if (cycle == facet_to_cycle.end()) {
+            const auto cycle = std::lower_bound(
+                facet_to_cycle.begin(), facet_to_cycle.end(), key.facet,
+                [](const auto &candidate, FacetKey facet) { return candidate.first < facet; });
+            if (cycle == facet_to_cycle.end() || cycle->first != key.facet) {
                 return topology_error(
                     "An incident facet has no cycle assignment", {facet_context(key.facet)});
             }

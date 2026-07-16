@@ -97,11 +97,6 @@ Result<float> ScalarGrid::value(std::size_t x, std::size_t y, std::size_t z) con
     return values_[linear_index(x, y, z)];
 }
 
-float ScalarGrid::value_unchecked(std::size_t x, std::size_t y, std::size_t z) const noexcept
-{
-    return values_[linear_index(x, y, z)];
-}
-
 Result<void> ScalarGrid::set_value(
     std::size_t x,
     std::size_t y,
@@ -132,15 +127,6 @@ Point3d ScalarGrid::physical_to_index(Point3d point) const
         (point.y - transform_.origin[1]) / transform_.spacing[1],
         (point.z - transform_.origin[2]) / transform_.spacing[2],
     };
-}
-
-std::size_t ScalarGrid::linear_index(
-    std::size_t x,
-    std::size_t y,
-    std::size_t z) const noexcept
-{
-    return z * shape_.sample_counts[0] * shape_.sample_counts[1] +
-           y * shape_.sample_counts[0] + x;
 }
 
 } // namespace vdc

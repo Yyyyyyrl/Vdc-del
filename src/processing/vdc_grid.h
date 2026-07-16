@@ -164,6 +164,21 @@ vdc::ScalarGrid supersample_grid(const vdc::ScalarGrid &grid, int n,
  */
 bool is_cube_active(const vdc::ScalarGrid &grid, int x, int y, int z, float isovalue);
 
+//! Historical centroid rounding used at the two legacy call sites.
+//!
+//! Both policies share the same edge-crossing implementation. Keeping the
+//! final arithmetic explicit preserves byte-for-byte site placement while the
+//! callers are consolidated.
+enum class IsoCrossingAverage {
+    MultiplyByReciprocal,
+    DivideByCount,
+};
+
+//! Compute the centroid of cube-edge isovalue crossings.
+Point compute_iso_crossing_point(
+    const vdc::ScalarGrid &grid, int i, int j, int k, float isovalue,
+    IsoCrossingAverage average = IsoCrossingAverage::MultiplyByReciprocal);
+
 //! @brief Finds all active cubes in the grid based on an isovalue.
 /*!
  * @param grid The input grid.

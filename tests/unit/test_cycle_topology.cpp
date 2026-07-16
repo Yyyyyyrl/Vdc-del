@@ -86,6 +86,9 @@ TEST_CASE("closed directed walk preserves order and creates owner-local assignme
     CHECK(topology.cycle(VertexId{7}, CycleId{0}) != nullptr);
     CHECK(topology.cycle(VertexId{8}, CycleId{0}) == nullptr);
     CHECK(topology.cycle(VertexId{7}, CycleId{1}) == nullptr);
+    CHECK(topology.containing_cycle(VertexId{7}, facet(11)) == &cycles[0]);
+    CHECK(topology.containing_cycle(VertexId{7}, facet(99)) == nullptr);
+    CHECK(topology.containing_cycle(VertexId{8}, facet(11)) == nullptr);
     CHECK(vdc::cycles::validate_cycle_topology(topology));
     CHECK(vdc::cycles::require_closed_topology(topology));
 }
@@ -295,6 +298,41 @@ TEST_CASE("ranked directed construction is deterministic without sorting inciden
     REQUIRE(first_cycles.size() == 1);
     CHECK(first_cycles[0].facets == std::vector<FacetKey>{c, a, b});
     CHECK(first_cycles[0].closure == CycleClosure::Branched);
+}
+
+TEST_CASE("large owner fan preserves incident order and complete assignments") {
+    constexpr std::size_t kFacetCount = 128;
+    VertexCycleInput input;
+    input.owner = VertexId{18};
+    input.facets.reserve(kFacetCount);
+    input.ordered_links.reserve(kFacetCount);
+    std::vector<FacetKey> expected;
+    expected.reserve(kFacetCount);
+
+    for (std::size_t index = 0; index < kFacetCount; ++index) {
+        const FacetKey current = facet(1000 + (index * 37U) % kFacetCount);
+        input.facets.push_back(FacetVertexKey{current, static_cast<std::uint8_t>(index % 3U)});
+        expected.push_back(current);
+    }
+    for (std::size_t index = 0; index < kFacetCount; ++index) {
+        input.ordered_links.push_back(
+            link(expected[index], expected[(index + 1U) % kFacetCount], kFacetCount - index));
+    }
+
+    const auto result = vdc::cycles::build_cycle_topology({input});
+    REQUIRE(result);
+    const CycleTopology &topology = result.value();
+    const auto &cycles = owner_cycles(topology, input.owner);
+    REQUIRE(cycles.size() == 1);
+    CHECK(cycles[0].facets == expected);
+    CHECK(cycles[0].closure == CycleClosure::Closed);
+    for (FacetVertexKey key : input.facets) {
+        const CycleAssignment *assignment = topology.assignment(key);
+        REQUIRE(assignment != nullptr);
+        CHECK(assignment->owner == input.owner);
+        CHECK(assignment->cycle == CycleId{0});
+    }
+    CHECK(vdc::cycles::validate_cycle_topology(topology));
 }
 
 TEST_CASE("equal-rank successors use their stable input order")

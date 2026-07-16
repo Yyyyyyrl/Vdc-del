@@ -82,25 +82,26 @@ struct VertexSnapshot {
     std::vector<std::size_t> facet_counts;
 };
 
-std::vector<VertexSnapshot> collect_vertices(const Delaunay& dt) {
+std::vector<VertexSnapshot> collect_vertices(const Delaunay &dt,
+                                             const vdc::cycles::CycleTopology &topology) {
     std::vector<VertexSnapshot> vertices;
     vertices.reserve(static_cast<std::size_t>(dt.number_of_vertices()));
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
         if (!vit->info().active || vit->info().is_dummy()) {
             continue;
         }
-        const auto& cycles = vit->info().facet_cycles;
+        const auto *cycles = topology.cycles(vit->info().metadata.id);
         const auto& positions = vit->info().cycle_isovertices;
-        if (cycles.empty() || positions.size() != cycles.size()) {
+        if (cycles == nullptr || cycles->empty() || positions.size() != cycles->size()) {
             continue;
         }
         VertexSnapshot vertex;
         vertex.vertex = vit->info().metadata.id.legacy_value();
         vertex.center = vit->point();
         vertex.positions = positions;
-        vertex.facet_counts.reserve(cycles.size());
-        for (const auto& cycle : cycles) {
-            vertex.facet_counts.push_back(cycle.size());
+        vertex.facet_counts.reserve(cycles->size());
+        for (const auto &cycle : *cycles) {
+            vertex.facet_counts.push_back(cycle.facets.size());
         }
         vertices.push_back(std::move(vertex));
     }
@@ -163,11 +164,10 @@ void Recorder::record_positioning_plan(
     }
 }
 
-void Recorder::write_stage(
-    const Delaunay& dt,
-    vdc::cycles::Stage stage,
-    const vdc::cycles::IsovertexComputationStats& statistics,
-    const vdc::cycles::PassSummary& pass) const noexcept {
+void Recorder::write_stage(const Delaunay &dt, const vdc::cycles::CycleTopology &topology,
+                           vdc::cycles::Stage stage,
+                           const vdc::cycles::IsovertexComputationStats &statistics,
+                           const vdc::cycles::PassSummary &pass) const noexcept {
     if (!enabled_) {
         return;
     }
@@ -177,7 +177,7 @@ void Recorder::write_stage(
         if (name.empty()) {
             return;
         }
-        const std::vector<VertexSnapshot> vertices = collect_vertices(dt);
+        const std::vector<VertexSnapshot> vertices = collect_vertices(dt, topology);
         std::vector<vdc::cycles::PositioningPlan> plans = plans_;
         std::sort(plans.begin(), plans.end(), [](const auto& lhs, const auto& rhs) {
             if (lhs.vertex != rhs.vertex) {

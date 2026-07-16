@@ -131,6 +131,35 @@ class BenchmarkError(RuntimeError):
     """Raised for invalid benchmark configuration or prerequisites."""
 
 
+def validate_finite_json(value: Any, path: str = "$") -> None:
+    """Reject JSON numbers that Python otherwise accepts as NaN or infinity."""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise BenchmarkError(f"non-finite numeric value at {path}")
+    if isinstance(value, dict):
+        for key, item in value.items():
+            validate_finite_json(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            validate_finite_json(item, f"{path}[{index}]")
+
+
+def strict_json_loads(text: str, context: str) -> Any:
+    def reject_constant(token: str) -> Any:
+        raise BenchmarkError(f"non-finite JSON token {token!r} in {context}")
+
+    try:
+        value = json.loads(text, parse_constant=reject_constant)
+    except json.JSONDecodeError as error:
+        raise BenchmarkError(f"could not parse JSON in {context}: {error}") from error
+    validate_finite_json(value)
+    return value
+
+
+def strict_json_dumps(value: Any, **kwargs: Any) -> str:
+    validate_finite_json(value)
+    return json.dumps(value, allow_nan=False, **kwargs)
+
+
 @dataclasses.dataclass(frozen=True)
 class Configuration:
     name: str
@@ -207,7 +236,7 @@ def input_fingerprint(path: pathlib.Path) -> dict[str, Any]:
         for item in files
     ]
     combined = hashlib.sha256(
-        json.dumps(identity, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        strict_json_dumps(identity, separators=(",", ":"), sort_keys=True).encode("utf-8")
     ).hexdigest()
     return {"combined_sha256": combined, "files": files}
 
@@ -309,7 +338,9 @@ def executable_metadata(
                 re.IGNORECASE,
             )
             metadata["reported_version"] = (
-                version_match.group(1).strip() if probe["returncode"] == 0 and version_match else None
+                version_match.group(1).strip()
+                if probe["returncode"] == 0 and version_match
+                else None
             )
             if metadata["reported_version"] is None:
                 metadata["version_note"] = (
@@ -429,14 +460,18 @@ def quality_checks(
     checks: dict[str, Any] = {}
     failures: list[dict[str, str]] = []
 
-    def invoke(name: str, arguments: Sequence[str]) -> dict[str, Any]:
+    def invoke(
+        name: str,
+        arguments: Sequence[str],
+        accepted_returncodes: tuple[int, ...] = (0,),
+    ) -> dict[str, Any]:
         result = run_command(
             [str(ijkmeshinfo), *arguments, str(mesh_path)],
             cwd=mesh_path.parent,
             timeout=timeout,
         )
         checks[name] = result
-        if result["returncode"] != 0:
+        if result["returncode"] not in accepted_returncodes:
             failures.append(
                 {
                     "type": "ijk_command",
@@ -464,7 +499,9 @@ def quality_checks(
     else:
         orientation_ok = None
 
-    self_intersection = invoke("self_intersection", ["-selfI"])
+    # ijkmeshinfo uses status 1 to report a mesh with self-intersections. The
+    # parsed count, rather than that semantic status, is the quality result.
+    self_intersection = invoke("self_intersection", ["-selfI"], (0, 1))
     self_intersection_output = self_intersection["stdout"] + self_intersection["stderr"]
     self_intersections = parse_count(
         self_intersection_output,
@@ -564,7 +601,9 @@ def make_case_id(
     field_seed: int | None = None,
 ) -> str:
     identity = [mode, dataset, configuration, isovalue, field_seed]
-    suffix = hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()[:10]
+    suffix = hashlib.sha256(
+        strict_json_dumps(identity, separators=(",", ":")).encode()
+    ).hexdigest()[:10]
     return (
         f"{safe_component(dataset)}__{safe_component(configuration)}"
         f"__iso_{safe_component(isovalue)}__{suffix}"
@@ -721,8 +760,10 @@ def load_matrix(path: pathlib.Path | None) -> dict[str, Any]:
         return {}
     resolved = path.expanduser().resolve()
     try:
-        payload = json.loads(resolved.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        payload = strict_json_loads(
+            resolved.read_text(encoding="utf-8"), f"benchmark matrix {resolved}"
+        )
+    except (OSError, BenchmarkError) as error:
         raise BenchmarkError(f"could not read benchmark matrix {resolved}: {error}") from error
     if not isinstance(payload, dict):
         raise BenchmarkError("benchmark matrix root must be a JSON object")
@@ -1012,7 +1053,7 @@ def record_to_csv(record: dict[str, Any]) -> dict[str, Any]:
         "input_sha256": record["input_fingerprint"]["combined_sha256"],
         "isovalue": record["isovalue"],
         "configuration": record["configuration"]["name"],
-        "configuration_arguments": json.dumps(
+        "configuration_arguments": strict_json_dumps(
             record["configuration"]["arguments"], separators=(",", ":")
         ),
         "field_seed": record["field_seed"],
@@ -1021,7 +1062,9 @@ def record_to_csv(record: dict[str, Any]) -> dict[str, Any]:
         "repetitions": len(record["executions"]),
         "wall_time_median_s": record["timing"]["wall_time_median_s"],
         "reported_time_median_s": record["timing"]["reported_total_median_s"],
-        "phase_medians_s": json.dumps(record["timing"]["phase_medians_s"], separators=(",", ":")),
+        "phase_medians_s": strict_json_dumps(
+            record["timing"]["phase_medians_s"], separators=(",", ":")
+        ),
         "vertices": metrics.get("vertices"),
         "triangles": metrics.get("triangles"),
         "non_manifold_edges": metrics.get("non_manifold_edges"),
@@ -1058,7 +1101,7 @@ def write_benchmark_report(output_dir: pathlib.Path, report: dict[str, Any]) -> 
     output_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(
         output_dir / "report.json",
-        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        strict_json_dumps(report, indent=2, sort_keys=True) + "\n",
     )
     write_csv(
         output_dir / "results.csv",
@@ -1184,7 +1227,11 @@ def run_benchmark_mode(args: argparse.Namespace, invocation: Sequence[str]) -> i
         "summary": benchmark_summary(records, top_level_failures),
     }
     write_benchmark_report(output_dir, report)
-    print(json.dumps({"output_dir": str(output_dir), "summary": report["summary"]}, indent=2))
+    print(
+        strict_json_dumps(
+            {"output_dir": str(output_dir), "summary": report["summary"]}, indent=2
+        )
+    )
     return 1 if report["summary"]["failed"] or top_level_failures else 0
 
 
@@ -1196,11 +1243,42 @@ def report_path(value: pathlib.Path) -> pathlib.Path:
 def load_benchmark_report(path: pathlib.Path) -> dict[str, Any]:
     resolved = report_path(path)
     try:
-        report = json.loads(resolved.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        report = strict_json_loads(
+            resolved.read_text(encoding="utf-8"), f"benchmark report {resolved}"
+        )
+    except (OSError, BenchmarkError) as error:
         raise BenchmarkError(f"could not read benchmark report {resolved}: {error}") from error
+    if not isinstance(report, dict):
+        raise BenchmarkError(f"benchmark report root is not an object: {resolved}")
     if report.get("report_type") != "vdc_benchmark" or not isinstance(report.get("records"), list):
         raise BenchmarkError(f"not a VDC benchmark report: {resolved}")
+    if report.get("top_level_failures"):
+        raise BenchmarkError(f"benchmark report contains top-level failures: {resolved}")
+    if not report["records"]:
+        raise BenchmarkError(f"benchmark report contains no records: {resolved}")
+    case_ids = [record.get("case_id") for record in report["records"] if isinstance(record, dict)]
+    if len(case_ids) != len(report["records"]) or any(
+        not isinstance(case_id, str) or not case_id for case_id in case_ids
+    ):
+        raise BenchmarkError(f"benchmark report contains a record without a case_id: {resolved}")
+    if len(set(case_ids)) != len(case_ids):
+        raise BenchmarkError(f"benchmark report contains duplicate case IDs: {resolved}")
+    for field in ("settings", "provenance"):
+        if field in report and not isinstance(report[field], dict):
+            raise BenchmarkError(f"benchmark report {field} is not an object: {resolved}")
+    host = report.get("provenance", {}).get("host")
+    if host is not None and not isinstance(host, dict):
+        raise BenchmarkError(f"benchmark report provenance.host is not an object: {resolved}")
+    for record in report["records"]:
+        for field in ("configuration", "input_fingerprint", "timing", "mesh"):
+            if not isinstance(record.get(field), dict):
+                raise BenchmarkError(
+                    f"benchmark record {record['case_id']} has invalid {field}: {resolved}"
+                )
+        if record.get("quality") is not None and not isinstance(record["quality"], dict):
+            raise BenchmarkError(
+                f"benchmark record {record['case_id']} has invalid quality: {resolved}"
+            )
     return report
 
 
@@ -1213,6 +1291,11 @@ COMPARE_COLUMNS = (
     "ratio",
     "regression_percent",
     "mesh_equal",
+    "phase_failure_count",
+    "phase_comparisons",
+    "mesh_distance_status",
+    "sampled_hausdorff",
+    "mesh_distance_limit",
 )
 
 
@@ -1238,11 +1321,196 @@ def workload_descriptor(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def measurement_descriptor(report: dict[str, Any]) -> dict[str, Any]:
+    settings = report.get("settings", {})
+    host = report.get("provenance", {}).get("host") or {}
+    return {
+        "mode": report.get("mode"),
+        "jobs": settings.get("jobs"),
+        "timing_mode": settings.get("timing_mode"),
+        "repetitions": settings.get("repetitions"),
+        "platform": host.get("platform"),
+        "machine": host.get("machine"),
+        "processor": host.get("processor"),
+        "logical_cpus": host.get("logical_cpus"),
+    }
+
+
+def descriptor_differences(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    return [key for key in before if before.get(key) != after.get(key)]
+
+
+def quality_metrics(record: dict[str, Any]) -> Any:
+    quality = record.get("quality")
+    return quality.get("metrics") if isinstance(quality, dict) else None
+
+
+def phase_median_map(record: dict[str, Any]) -> dict[tuple[str, int], float]:
+    phases = record.get("timing", {}).get("phase_medians_s", [])
+    if not isinstance(phases, list):
+        return {}
+    result: dict[tuple[str, int], float] = {}
+    for phase in phases:
+        if not isinstance(phase, dict):
+            continue
+        name = phase.get("name")
+        occurrence = phase.get("occurrence")
+        value = phase.get("median_s")
+        if (
+            isinstance(name, str)
+            and isinstance(occurrence, int)
+            and occurrence > 0
+            and finite_number(value)
+            and value >= 0
+        ):
+            result[(name, occurrence)] = float(value)
+    return result
+
+
+def compare_phase_medians(
+    before: dict[str, Any], after: dict[str, Any], maximum_ratio: float
+) -> tuple[list[dict[str, Any]], list[str]]:
+    baseline = phase_median_map(before)
+    candidate = phase_median_map(after)
+    rows: list[dict[str, Any]] = []
+    failures: list[str] = []
+    if not baseline and not candidate:
+        return rows, failures
+    for key in sorted(baseline.keys() | candidate.keys()):
+        name, occurrence = key
+        before_seconds = baseline.get(key)
+        after_seconds = candidate.get(key)
+        ratio = regression = None
+        status = "passed"
+        reason = ""
+        label = f"{name}#{occurrence}"
+        if before_seconds is None:
+            status = "not_comparable"
+            reason = "phase is absent from baseline; total timing still enforces the run"
+        elif after_seconds is None:
+            if before_seconds > 0.0:
+                status = "failed"
+                reason = "positive baseline phase is absent from candidate"
+            else:
+                status = "not_comparable"
+                reason = "zero baseline phase is absent from candidate"
+        elif before_seconds <= 0.0:
+            status = "not_comparable"
+            reason = "zero baseline timing cannot define a relative phase bound"
+        else:
+            ratio = after_seconds / before_seconds
+            regression = (ratio - 1.0) * 100.0
+            if ratio > maximum_ratio:
+                status = "failed"
+                reason = f"phase runtime regression {regression:.3f}% exceeds bound"
+        if status == "failed":
+            failures.append(f"{label}: {reason}")
+        rows.append(
+            {
+                "name": name,
+                "occurrence": occurrence,
+                "status": status,
+                "reason": reason,
+                "baseline_seconds": before_seconds,
+                "candidate_seconds": after_seconds,
+                "ratio": ratio,
+                "regression_percent": regression,
+            }
+        )
+    return rows, failures
+
+
+def retained_off_mesh(record: dict[str, Any], report: pathlib.Path) -> pathlib.Path | None:
+    retained = record.get("mesh", {}).get("retained_files", [])
+    if not isinstance(retained, list):
+        return None
+    for relative in retained:
+        if isinstance(relative, str) and pathlib.PurePath(relative).suffix.lower() == ".off":
+            path = report.parent / relative
+            if path.is_file():
+                return path
+    return None
+
+
+def off_bbox_diagonal(path: pathlib.Path) -> float:
+    tokens = [
+        token
+        for raw in path.read_text(encoding="utf-8").splitlines()
+        for token in raw.split("#", 1)[0].split()
+    ]
+    if len(tokens) < 4 or tokens[0] != "OFF":
+        raise BenchmarkError(f"retained mesh is not an ASCII OFF file: {path}")
+    try:
+        vertex_count = int(tokens[1])
+        coordinates = [float(value) for value in tokens[4:4 + 3 * vertex_count]]
+    except ValueError as error:
+        raise BenchmarkError(f"could not parse retained OFF vertices: {path}") from error
+    if len(coordinates) != 3 * vertex_count or any(
+        not math.isfinite(value) for value in coordinates
+    ):
+        raise BenchmarkError(f"retained OFF vertices are incomplete or non-finite: {path}")
+    if vertex_count == 0:
+        return 0.0
+    minimum = [min(coordinates[axis::3]) for axis in range(3)]
+    maximum = [max(coordinates[axis::3]) for axis in range(3)]
+    return math.sqrt(sum((maximum[axis] - minimum[axis]) ** 2 for axis in range(3)))
+
+
+def measure_mesh_distance(
+    binary: pathlib.Path, baseline_mesh: pathlib.Path, candidate_mesh: pathlib.Path,
+    subdivision: int, timeout: float,
+) -> dict[str, Any]:
+    result = run_command(
+        [
+            str(binary),
+            "-sub",
+            str(subdivision),
+            "-terse",
+            str(baseline_mesh),
+            str(candidate_mesh),
+        ],
+        cwd=baseline_mesh.parent,
+        timeout=timeout,
+    )
+    record: dict[str, Any] = {"execution": result}
+    if result["returncode"] != 0:
+        record["error"] = "vdc-meshdist failed"
+        return record
+    try:
+        values = [float(value) for value in result["stdout"].strip().split(",")]
+    except ValueError:
+        values = []
+    if len(values) != 3 or any(not math.isfinite(value) or value < 0.0 for value in values):
+        record["error"] = "could not parse three finite nonnegative distance values"
+        return record
+    record.update(
+        {
+            "sampled_hausdorff": values[0],
+            "mean_baseline_to_candidate": values[1],
+            "mean_candidate_to_baseline": values[2],
+        }
+    )
+    return record
+
+
 def compare_reports(args: argparse.Namespace, invocation: Sequence[str]) -> int:
+    if args.require_mesh_distance and args.meshdist is None:
+        raise BenchmarkError("--require-mesh-distance requires --meshdist")
     baseline_path = report_path(args.baseline)
     candidate_path = report_path(args.candidate)
     baseline = load_benchmark_report(baseline_path)
     candidate = load_benchmark_report(candidate_path)
+    baseline_measurement = measurement_descriptor(baseline)
+    candidate_measurement = measurement_descriptor(candidate)
+    measurement_differences = descriptor_differences(
+        baseline_measurement, candidate_measurement
+    )
+    source_report_failures = []
+    if measurement_differences:
+        source_report_failures.append(
+            "measurement settings/provenance changed: "
+            + ", ".join(measurement_differences)
+        )
     output_dir = output_directory(args, "compare")
     if output_dir in {baseline_path.parent, candidate_path.parent}:
         raise BenchmarkError(
@@ -1252,12 +1520,24 @@ def compare_reports(args: argparse.Namespace, invocation: Sequence[str]) -> int:
     candidate_records = {record["case_id"]: record for record in candidate["records"]}
     rows = []
     maximum_ratio = 1.0 + args.max_regression_percent / 100.0
+    phase_percent = (
+        args.max_phase_regression_percent
+        if args.max_phase_regression_percent is not None
+        else args.max_regression_percent
+    )
+    maximum_phase_ratio = 1.0 + phase_percent / 100.0
+    meshdist = ensure_executable(args.meshdist, "vdc-meshdist") if args.meshdist else None
     for case_id in sorted(baseline_records.keys() | candidate_records.keys()):
         before = baseline_records.get(case_id)
         after = candidate_records.get(case_id)
         reasons = []
         baseline_seconds = candidate_seconds = ratio = regression = None
         mesh_equal: bool | None = None
+        phase_comparisons: list[dict[str, Any]] = []
+        phase_failures: list[str] = []
+        mesh_distance: dict[str, Any] | None = None
+        mesh_distance_status = "disabled" if meshdist is None else "unavailable"
+        sampled_hausdorff = None
         if before is None:
             reasons.append("case is absent from baseline")
         elif after is None:
@@ -1269,6 +1549,10 @@ def compare_reports(args: argparse.Namespace, invocation: Sequence[str]) -> int:
                 reasons.append("input fingerprint is unavailable")
             if before_workload != after_workload:
                 reasons.append("workload descriptor changed")
+            before_quality = quality_metrics(before)
+            after_quality = quality_metrics(after)
+            if before_quality != after_quality:
+                reasons.append("IJK quality metrics changed")
             if before.get("status") != "passed":
                 reasons.append("baseline case did not pass")
             if after.get("status") != "passed":
@@ -1287,11 +1571,66 @@ def compare_reports(args: argparse.Namespace, invocation: Sequence[str]) -> int:
                         f"runtime regression {regression:.3f}% exceeds "
                         f"{args.max_regression_percent:.3f}%"
                     )
+            if not args.ignore_phase_regressions:
+                phase_comparisons, phase_failures = compare_phase_medians(
+                    before, after, maximum_phase_ratio
+                )
+                reasons.extend(phase_failures)
             before_hash = before.get("mesh", {}).get("sha256")
             after_hash = after.get("mesh", {}).get("sha256")
             mesh_equal = bool(before_hash) and before_hash == after_hash
             if not args.ignore_mesh_changes and not mesh_equal:
                 reasons.append("mesh SHA-256 changed")
+            if meshdist is not None:
+                baseline_mesh = retained_off_mesh(before, baseline_path)
+                candidate_mesh = retained_off_mesh(after, candidate_path)
+                if baseline_mesh is not None and candidate_mesh is not None:
+                    expected_baseline_sha = before.get("mesh", {}).get("sha256")
+                    expected_candidate_sha = after.get("mesh", {}).get("sha256")
+                    actual_baseline_sha = sha256(baseline_mesh)
+                    actual_candidate_sha = sha256(candidate_mesh)
+                    if (
+                        actual_baseline_sha != expected_baseline_sha
+                        or actual_candidate_sha != expected_candidate_sha
+                    ):
+                        mesh_distance = {
+                            "error": "retained OFF bytes do not match their source reports",
+                            "baseline_expected_sha256": expected_baseline_sha,
+                            "baseline_actual_sha256": actual_baseline_sha,
+                            "candidate_expected_sha256": expected_candidate_sha,
+                            "candidate_actual_sha256": actual_candidate_sha,
+                        }
+                        mesh_distance_status = "failed"
+                        reasons.append(str(mesh_distance["error"]))
+                    else:
+                        bbox_diagonal = off_bbox_diagonal(baseline_mesh)
+                        absolute_limit = args.max_mesh_distance * bbox_diagonal
+                        mesh_distance = measure_mesh_distance(
+                            meshdist,
+                            baseline_mesh,
+                            candidate_mesh,
+                            args.mesh_subdivision,
+                            args.mesh_distance_timeout,
+                        )
+                        mesh_distance["bbox_diagonal"] = bbox_diagonal
+                        mesh_distance["maximum_relative"] = args.max_mesh_distance
+                        mesh_distance["maximum_allowed"] = absolute_limit
+                        if mesh_distance.get("error"):
+                            mesh_distance_status = "failed"
+                            reasons.append(str(mesh_distance["error"]))
+                        else:
+                            sampled_hausdorff = mesh_distance["sampled_hausdorff"]
+                            mesh_distance_status = "passed"
+                            if sampled_hausdorff > absolute_limit:
+                                mesh_distance_status = "failed"
+                                reasons.append(
+                                    f"sampled Hausdorff {sampled_hausdorff:.17g} exceeds "
+                                    f"{absolute_limit:.17g} "
+                                    f"({args.max_mesh_distance:.17g} x bbox diagonal)"
+                                )
+                elif args.require_mesh_distance:
+                    mesh_distance_status = "failed"
+                    reasons.append("retained OFF meshes are unavailable for vdc-meshdist")
         rows.append(
             {
                 "case_id": case_id,
@@ -1302,6 +1641,16 @@ def compare_reports(args: argparse.Namespace, invocation: Sequence[str]) -> int:
                 "ratio": ratio,
                 "regression_percent": regression,
                 "mesh_equal": mesh_equal,
+                "phase_failure_count": len(phase_failures),
+                "phase_comparisons": phase_comparisons,
+                "mesh_distance_status": mesh_distance_status,
+                "sampled_hausdorff": sampled_hausdorff,
+                "mesh_distance_limit": (
+                    mesh_distance.get("maximum_allowed")
+                    if mesh_distance is not None
+                    else None
+                ),
+                "mesh_distance": mesh_distance,
             }
         )
 
@@ -1312,21 +1661,51 @@ def compare_reports(args: argparse.Namespace, invocation: Sequence[str]) -> int:
         "provenance": provenance(invocation),
         "baseline": {"path": str(baseline_path), "sha256": sha256(baseline_path)},
         "candidate": {"path": str(candidate_path), "sha256": sha256(candidate_path)},
+        "source_report_failures": source_report_failures,
+        "source_measurements": {
+            "baseline": baseline_measurement,
+            "candidate": candidate_measurement,
+        },
         "settings": {
             "metric": args.metric,
             "max_regression_percent": args.max_regression_percent,
+            "max_phase_regression_percent": phase_percent,
+            "ignore_phase_regressions": args.ignore_phase_regressions,
             "ignore_mesh_changes": args.ignore_mesh_changes,
+            "meshdist": str(meshdist) if meshdist else None,
+            "mesh_subdivision": args.mesh_subdivision,
+            "max_mesh_distance_relative": args.max_mesh_distance,
+            "require_mesh_distance": args.require_mesh_distance,
             "output_dir": str(output_dir),
         },
         "comparisons": rows,
-        "summary": {"cases": len(rows), "passed": len(rows) - failures, "failed": failures},
+        "summary": {
+            "cases": len(rows),
+            "passed": len(rows) - failures,
+            "failed": failures,
+            "source_report_failures": len(source_report_failures),
+        },
     }
     atomic_write_text(
-        output_dir / "report.json", json.dumps(report, indent=2, sort_keys=True) + "\n"
+        output_dir / "report.json",
+        strict_json_dumps(report, indent=2, sort_keys=True) + "\n",
     )
-    write_csv(output_dir / "results.csv", rows, COMPARE_COLUMNS)
-    print(json.dumps({"output_dir": str(output_dir), "summary": report["summary"]}, indent=2))
-    return 1 if failures else 0
+    csv_rows = [
+        {
+            **row,
+            "phase_comparisons": strict_json_dumps(
+                row["phase_comparisons"], separators=(",", ":"), sort_keys=True
+            ),
+        }
+        for row in rows
+    ]
+    write_csv(output_dir / "results.csv", csv_rows, COMPARE_COLUMNS)
+    print(
+        strict_json_dumps(
+            {"output_dir": str(output_dir), "summary": report["summary"]}, indent=2
+        )
+    )
+    return 1 if failures or source_report_failures else 0
 
 
 def positive_int(value: str) -> int:
@@ -1439,7 +1818,37 @@ def build_parser() -> argparse.ArgumentParser:
         default="reported_total_median_s",
     )
     compare.add_argument("--max-regression-percent", type=nonnegative_float, default=10.0)
+    compare.add_argument(
+        "--max-phase-regression-percent",
+        type=nonnegative_float,
+        help="per-phase bound (defaults to --max-regression-percent)",
+    )
+    compare.add_argument(
+        "--ignore-phase-regressions",
+        action="store_true",
+        help="do not enforce captured per-phase medians",
+    )
     compare.add_argument("--ignore-mesh-changes", action="store_true")
+    compare.add_argument(
+        "--meshdist",
+        type=pathlib.Path,
+        help="vdc-meshdist executable used when both reports retain OFF meshes",
+    )
+    compare.add_argument("--mesh-subdivision", type=positive_int, default=4)
+    compare.add_argument(
+        "--max-mesh-distance",
+        type=nonnegative_float,
+        default=1e-12,
+        help=(
+            "maximum sampled distance as a fraction of the baseline bounding-box diagonal"
+        ),
+    )
+    compare.add_argument("--mesh-distance-timeout", type=positive_float, default=600.0)
+    compare.add_argument(
+        "--require-mesh-distance",
+        action="store_true",
+        help="fail a case when retained OFF meshes are unavailable",
+    )
     return parser
 
 

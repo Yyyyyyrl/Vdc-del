@@ -54,7 +54,43 @@ TEST_CASE("Delaunay builder carries canonical metadata without lossy point recov
         CHECK(vertex->info().metadata.isosurface_sample.has_value());
     }
     std::sort(ids.begin(), ids.end());
-    CHECK(ids == std::vector<int>{0, 1, 2, 3});
+    CHECK(ids == std::vector<int>{1, 2, 3, 4});
+}
+
+TEST_CASE("canonical insertion preserves the frozen duplicate range schedule") {
+    vdc::ScalarGrid grid(vdc::GridShape{{2, 2, 2}},
+                         vdc::GridTransform{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}},
+                         std::vector<float>(8, 0.0f));
+    vdc::SiteSelectionOptions parameters;
+    parameters.multiple_isovertices = false;
+
+    const std::vector<vdc::Point> unique_sites = {
+        {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 1.0, 0.0},
+        {0.0, 0.0, 1.0}, {1.0, 0.0, 1.0}, {0.0, 1.0, 1.0}, {1.0, 1.0, 1.0},
+    };
+    std::vector<vdc::Point> duplicate_schedule = unique_sites;
+    duplicate_schedule.insert(duplicate_schedule.end(), unique_sites.rbegin(), unique_sites.rend());
+
+    vdc::Delaunay frozen_range;
+    frozen_range.insert(duplicate_schedule.begin(), duplicate_schedule.end());
+
+    vdc::Delaunay canonical;
+    REQUIRE(vdc::construct_delaunay_triangulation(
+        canonical, grid, std::vector<std::vector<vdc::GridFacets>>(3), parameters, 1,
+        duplicate_schedule, duplicate_schedule));
+    REQUIRE(canonical.number_of_vertices() == unique_sites.size());
+
+    std::vector<vdc::Point> frozen_iteration_order;
+    std::vector<vdc::Point> canonical_iteration_order;
+    for (auto vertex = frozen_range.finite_vertices_begin();
+         vertex != frozen_range.finite_vertices_end(); ++vertex) {
+        frozen_iteration_order.push_back(vertex->point());
+    }
+    for (auto vertex = canonical.finite_vertices_begin(); vertex != canonical.finite_vertices_end();
+         ++vertex) {
+        canonical_iteration_order.push_back(vertex->point());
+    }
+    CHECK(canonical_iteration_order == frozen_iteration_order);
 }
 
 TEST_CASE("Delaunay builder rejects conflicting real duplicates") {

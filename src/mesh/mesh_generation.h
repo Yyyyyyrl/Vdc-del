@@ -12,6 +12,12 @@
 
 namespace vdc::mesh {
 
+//! Select whether a mesh boundary must validate externally supplied state.
+enum class MeshInputValidation {
+    Validate,
+    AlreadyValidated,
+};
+
 //! Build one triangle for every marked isosurface facet.
 //!
 //! Vertex and triangle order intentionally match the legacy generator:
@@ -20,11 +26,13 @@ namespace vdc::mesh {
 [[nodiscard]] Result<Mesh>
 build_surface_mesh(const Delaunay &triangulation, const cycles::CycleTopology &topology,
                    const cycles::CyclePositions &positions, DiagnosticSink *diagnostics = nullptr,
-                   std::vector<cycles::CycleAssignment> *vertex_sources = nullptr);
+                   std::vector<cycles::CycleAssignment> *vertex_sources = nullptr,
+                   MeshInputValidation validation = MeshInputValidation::Validate);
 
 //! Convert an index-space mesh to physical coordinates exactly once.
-[[nodiscard]] Result<Mesh> convert_mesh_to_physical_coordinates(Mesh mesh,
-                                                                const GridTransform &transform);
+[[nodiscard]] Result<Mesh> convert_mesh_to_physical_coordinates(
+    Mesh mesh, const GridTransform &transform,
+    MeshInputValidation validation = MeshInputValidation::Validate);
 
 } // namespace vdc::mesh
 

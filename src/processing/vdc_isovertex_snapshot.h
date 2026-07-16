@@ -32,13 +32,12 @@ public:
     void record_positioning_plan(
         const vdc::cycles::PositioningPlan& plan) noexcept override;
 
-    void write_stage(
-        const Delaunay& dt,
-        vdc::cycles::Stage stage,
-        const vdc::cycles::IsovertexComputationStats& statistics,
-        const vdc::cycles::PassSummary& pass = {}) const noexcept override;
+    void write_stage(const Delaunay &dt, const vdc::cycles::CycleTopology &topology,
+                     vdc::cycles::Stage stage,
+                     const vdc::cycles::IsovertexComputationStats &statistics,
+                     const vdc::cycles::PassSummary &pass = {}) const noexcept override;
 
-private:
+  private:
     bool enabled_ = false;
     std::filesystem::path output_dir_;
     Options options_;

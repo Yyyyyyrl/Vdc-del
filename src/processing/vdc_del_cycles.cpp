@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -272,27 +271,22 @@ static vdc::cycles::FacetKey explicit_facet_key(const FacetKey &key) {
                                  static_cast<std::uint8_t>(key.facet_index)};
 }
 
-static FacetKey legacy_facet_key(vdc::cycles::FacetKey key) {
-    return FacetKey{key.cell.legacy_value(), static_cast<int>(key.facet_index)};
-}
-
 static vdc::Result<void>
 replace_vertex_cycle_topology(Vertex_handle vertex, const std::vector<Cell_handle> &cell_by_index,
-                              const vdc::cycles::CycleTopology &replacement,
+                              vdc::cycles::CycleTopology replacement,
                               vdc::cycles::CycleTopology &topology) {
     if (vertex == Vertex_handle() || !vertex->info().metadata.id.valid()) {
         return cycle_topology_error("Cannot replace topology for an invalid Delaunay vertex");
     }
     const vdc::delaunay::VertexId owner = vertex->info().metadata.id;
-    const auto *replacement_cycles = replacement.cycles(owner);
-    if (replacement_cycles == nullptr || replacement.cycles_by_vertex.size() != 1U) {
+    auto replacement_cycles = replacement.cycles_by_vertex.find(owner);
+    if (replacement_cycles == replacement.cycles_by_vertex.end() ||
+        replacement.cycles_by_vertex.size() != 1U) {
         return cycle_topology_error("Vertex topology replacement must contain exactly its owner",
                                     {"vertex=" + std::to_string(owner.value)});
     }
 
     std::vector<vdc::cycles::FacetVertexKey> old_assignment_keys;
-    std::unordered_set<vdc::cycles::FacetVertexKey, vdc::cycles::FacetVertexKeyHash>
-        old_assignment_key_set;
     const auto old_cycles = topology.cycles_by_vertex.find(owner);
     if (old_cycles != topology.cycles_by_vertex.end()) {
         for (const vdc::cycles::Cycle &cycle : old_cycles->second) {
@@ -316,14 +310,15 @@ replace_vertex_cycle_topology(Vertex_handle vertex, const std::vector<Cell_handl
                         "Stored owner topology has an invalid existing assignment");
                 }
                 old_assignment_keys.push_back(key);
-                old_assignment_key_set.insert(key);
             }
         }
     }
 
     for (const auto &[key, assignment] : replacement.facet_assignments) {
         (void)assignment;
-        if (topology.assignment(key) != nullptr && old_assignment_key_set.count(key) == 0U) {
+        if (topology.assignment(key) != nullptr &&
+            std::find(old_assignment_keys.begin(), old_assignment_keys.end(), key) ==
+                old_assignment_keys.end()) {
             return cycle_topology_error(
                 "Vertex topology replacement collides with another owner's assignment");
         }
@@ -332,116 +327,27 @@ replace_vertex_cycle_topology(Vertex_handle vertex, const std::vector<Cell_handl
     for (const vdc::cycles::FacetVertexKey key : old_assignment_keys) {
         topology.facet_assignments.erase(key);
     }
-    for (const auto &[key, assignment] : replacement.facet_assignments) {
-        if (!topology.facet_assignments.emplace(key, assignment).second) {
-            return cycle_topology_error(
-                "Vertex topology replacement could not install an assignment");
-        }
+    topology.facet_assignments.merge(replacement.facet_assignments);
+    if (!replacement.facet_assignments.empty()) {
+        return cycle_topology_error("Vertex topology replacement could not install an assignment");
     }
-    topology.cycles_by_vertex[owner] = *replacement_cycles;
-    return {};
-}
-
-vdc::Result<void> verify_legacy_cycle_topology_parity(const Delaunay &dt,
-                                                      const vdc::cycles::CycleTopology &topology) {
-    for (auto vertex = dt.finite_vertices_begin(); vertex != dt.finite_vertices_end(); ++vertex) {
-        if (!vertex->info().active || vertex->info().is_dummy()) {
-            continue;
-        }
-        const auto *cycles = topology.cycles(vertex->info().metadata.id);
-        if (cycles == nullptr || cycles->size() != vertex->info().facet_cycles.size()) {
-            return cycle_topology_error(
-                "Explicit and legacy topology disagree on an owner's cycle count",
-                {"vertex=" + std::to_string(vertex->info().metadata.id.value)});
-        }
-        for (std::size_t cycle_index = 0; cycle_index < cycles->size(); ++cycle_index) {
-            const auto &explicit_cycle = (*cycles)[cycle_index];
-            const auto &legacy_cycle = vertex->info().facet_cycles[cycle_index];
-            if (explicit_cycle.facets.size() != legacy_cycle.size()) {
-                return cycle_topology_error(
-                    "Explicit and legacy topology disagree on cycle size",
-                    {"vertex=" + std::to_string(vertex->info().metadata.id.value),
-                     "cycle=" + std::to_string(cycle_index)});
-            }
-            std::vector<FacetKey> explicit_facets;
-            explicit_facets.reserve(explicit_cycle.facets.size());
-            for (vdc::cycles::FacetKey facet : explicit_cycle.facets) {
-                explicit_facets.push_back(legacy_facet_key(facet));
-            }
-            std::vector<FacetKey> legacy_facets;
-            legacy_facets.reserve(legacy_cycle.size());
-            for (const auto &[cell_index, facet_index] : legacy_cycle) {
-                legacy_facets.push_back(FacetKey{cell_index, facet_index});
-            }
-            if (explicit_facets == legacy_facets) {
-                continue;
-            }
-            const auto describe = [](const std::vector<FacetKey> &facets) {
-                std::ostringstream stream;
-                for (const FacetKey &facet : facets) {
-                    stream << "(" << facet.cell_index << "," << facet.facet_index << ")";
-                }
-                return stream.str();
-            };
-            const std::string explicit_order = describe(explicit_facets);
-            const std::string legacy_order = describe(legacy_facets);
-            const auto facet_less = [](const FacetKey &first, const FacetKey &second) {
-                return first.cell_index != second.cell_index
-                           ? first.cell_index < second.cell_index
-                           : first.facet_index < second.facet_index;
-            };
-            std::sort(explicit_facets.begin(), explicit_facets.end(), facet_less);
-            std::sort(legacy_facets.begin(), legacy_facets.end(), facet_less);
-            if (explicit_facets != legacy_facets) {
-                return cycle_topology_error(
-                    "Explicit and legacy topology disagree on cycle membership",
-                    {"vertex=" + std::to_string(vertex->info().metadata.id.value),
-                     "cycle=" + std::to_string(cycle_index),
-                     "explicit=" + describe(explicit_facets), "legacy=" + describe(legacy_facets)});
-            }
-            return cycle_topology_error(
-                "Explicit and legacy topology disagree on ordered cycle membership",
-                {"vertex=" + std::to_string(vertex->info().metadata.id.value),
-                 "cycle=" + std::to_string(cycle_index), "explicit=" + explicit_order,
-                 "legacy=" + legacy_order});
-        }
-    }
-
-    for (auto cell = dt.finite_cells_begin(); cell != dt.finite_cells_end(); ++cell) {
-        for (int facet_index = 0; facet_index < 4; ++facet_index) {
-            if (!cell->info().metadata.isosurface_facets[static_cast<std::size_t>(facet_index)]) {
-                continue;
-            }
-            const vdc::cycles::FacetKey facet{cell->info().metadata.id,
-                                              static_cast<std::uint8_t>(facet_index)};
-            for (int slot = 0; slot < 3; ++slot) {
-                const int local_vertex = (facet_index + 1 + slot) % 4;
-                const Vertex_handle owner = cell->vertex(local_vertex);
-                const vdc::cycles::FacetVertexKey key{facet, static_cast<std::uint8_t>(slot)};
-                const auto *assignment = topology.assignment(key);
-                if (assignment == nullptr) {
-                    return cycle_topology_error(
-                        "Explicit topology is missing a marked facet-slot assignment",
-                        {"cell=" + std::to_string(cell->info().metadata.id.value),
-                         "facet=" + std::to_string(facet_index), "slot=" + std::to_string(slot)});
-                }
-                if (assignment->owner != owner->info().metadata.id) {
-                    return cycle_topology_error("Facet-slot assignment references the wrong owner");
-                }
-                const auto *owner_cycle = topology.cycle(assignment->owner, assignment->cycle);
-                if (owner_cycle == nullptr ||
-                    std::find(owner_cycle->facets.begin(), owner_cycle->facets.end(), facet) ==
-                        owner_cycle->facets.end()) {
-                    return cycle_topology_error(
-                        "Facet-slot assignment does not reference the owner's containing cycle");
-                }
-            }
-        }
-    }
+    topology.cycles_by_vertex[owner] = std::move(replacement_cycles->second);
     return {};
 }
 
 using DirectedFacetMatchingMap = std::unordered_map<FacetKey, FacetMatchingData, FacetKeyHash>;
+
+struct DirectedCycleInputScratch {
+    std::vector<Cell_handle> incident_cells;
+    std::vector<FacetKey> isosurface_facets;
+    std::vector<std::int8_t> owner_slots;
+
+    void clear() {
+        incident_cells.clear();
+        isosurface_facets.clear();
+        owner_slots.clear();
+    }
+};
 
 static DirectedFacetMatchingMap
 build_directed_facet_matching(const Delaunay &dt, const std::vector<Cell_handle> &cell_by_index,
@@ -504,14 +410,16 @@ build_directed_facet_matching(const Delaunay &dt, const std::vector<Cell_handle>
 
 static vdc::Result<vdc::cycles::VertexCycleInput>
 collect_directed_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
-                                    const DirectedFacetMatchingMap &facet_matching) {
+                                    const DirectedFacetMatchingMap &facet_matching,
+                                    DirectedCycleInputScratch &scratch) {
     if (owner == Vertex_handle() || dt.is_infinite(owner) || !owner->info().metadata.id.valid()) {
         return cycle_topology_error("Directed cycle builder received an invalid owner");
     }
 
-    std::vector<Cell_handle> incident_cells;
-    std::vector<FacetKey> isosurface_facets;
-    std::vector<std::int8_t> owner_slots;
+    scratch.clear();
+    auto &incident_cells = scratch.incident_cells;
+    auto &isosurface_facets = scratch.isosurface_facets;
+    auto &owner_slots = scratch.owner_slots;
     dt.incident_cells(owner, std::back_inserter(incident_cells));
 
     for (Cell_handle cell : incident_cells) {
@@ -583,7 +491,8 @@ static vdc::Result<vdc::cycles::VertexCycleInput>
 collect_repair_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
                                   const std::vector<Cell_handle> &cell_by_index,
                                   const EdgeMatchingStateMap &matching) {
-    auto base = collect_directed_vertex_cycle_input(dt, owner, DirectedFacetMatchingMap{});
+    DirectedCycleInputScratch scratch;
+    auto base = collect_directed_vertex_cycle_input(dt, owner, DirectedFacetMatchingMap{}, scratch);
     if (!base) {
         return base.error();
     }
@@ -713,32 +622,6 @@ collect_repair_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
     return input;
 }
 
-static vdc::Result<void>
-apply_explicit_cycles_to_legacy_view(Vertex_handle owner,
-                                     const vdc::cycles::CycleTopology &topology) {
-    if (owner == Vertex_handle() || !owner->info().metadata.id.valid()) {
-        return cycle_topology_error("Cannot project cycles onto an invalid owner");
-    }
-    const auto *cycles = topology.cycles(owner->info().metadata.id);
-    if (cycles == nullptr) {
-        return cycle_topology_error("Explicit topology omitted an active cycle owner",
-                                    {"vertex=" + std::to_string(owner->info().metadata.id.value)});
-    }
-
-    owner->info().facet_cycles.clear();
-    owner->info().facet_cycles.reserve(cycles->size());
-    for (const vdc::cycles::Cycle &cycle : *cycles) {
-        std::vector<std::pair<int, int>> legacy_cycle;
-        legacy_cycle.reserve(cycle.facets.size());
-        for (vdc::cycles::FacetKey facet : cycle.facets) {
-            legacy_cycle.emplace_back(facet.cell.legacy_value(),
-                                      static_cast<int>(facet.facet_index));
-        }
-        owner->info().facet_cycles.push_back(std::move(legacy_cycle));
-    }
-    return {};
-}
-
 vdc::Result<vdc::cycles::CycleTopology> compute_facet_cycles(Delaunay &dt,
                                                              const EdgeMatchingStateMap &matching) {
     const std::vector<Cell_handle> cell_by_index = vdc::delaunay::build_cell_index(dt);
@@ -747,58 +630,26 @@ vdc::Result<vdc::cycles::CycleTopology> compute_facet_cycles(Delaunay &dt,
         build_directed_facet_matching(dt, cell_by_index, matching);
 
     std::vector<vdc::cycles::VertexCycleInput> topology_inputs;
-    std::vector<Vertex_handle> topology_owners;
-
+    topology_inputs.reserve(static_cast<std::size_t>(dt.number_of_vertices()));
+    DirectedCycleInputScratch scratch;
     for (auto vit = dt.finite_vertices_begin(); vit != dt.finite_vertices_end(); ++vit) {
         if (!vit->info().active)
             continue;
         if (vit->info().is_dummy())
             continue;
         const Vertex_handle v_handle = vit;
-        auto input = collect_directed_vertex_cycle_input(dt, v_handle, facet_matching);
+        auto input = collect_directed_vertex_cycle_input(dt, v_handle, facet_matching, scratch);
         if (!input) {
             return input.error();
         }
         topology_inputs.push_back(std::move(input).value());
-        topology_owners.push_back(v_handle);
     }
 
     auto topology_result = vdc::cycles::build_cycle_topology(topology_inputs);
     if (!topology_result) {
         return topology_result.error();
     }
-    vdc::cycles::CycleTopology topology = std::move(topology_result).value();
-    for (Vertex_handle owner : topology_owners) {
-        auto compatibility = apply_explicit_cycles_to_legacy_view(owner, topology);
-        if (!compatibility) {
-            return compatibility.error();
-        }
-    }
-    return topology;
-}
-
-// ============================================================================
-// Helper: Find cycle containing a facet
-// ============================================================================
-
-int find_cycle_containing_facet(Vertex_handle v_handle, int cell_index, int facet_index) {
-    const auto &cycles = v_handle->info().facet_cycles;
-
-    // Straight forward case: single-cycle vertices only have one cycle, so every incident
-    // isosurface facet must belong to cycle 0.
-    if (cycles.size() == 1) {
-        return 0;
-    }
-
-    for (size_t c = 0; c < cycles.size(); ++c) {
-        for (const auto &[ci, fi] : cycles[c]) {
-            if (ci == cell_index && fi == facet_index) {
-                return static_cast<int>(c);
-            }
-        }
-    }
-
-    return -1; // Not found
+    return std::move(topology_result).value();
 }
 
 // ============================================================================
@@ -845,18 +696,12 @@ static vdc::Result<bool> rebuild_repair_cycles_for_vertex(
     if (!input) {
         return input.error();
     }
-    auto rebuilt = vdc::cycles::build_cycle_topology({std::move(input).value()});
+    std::vector<vdc::cycles::VertexCycleInput> owner_input;
+    owner_input.reserve(1U);
+    owner_input.push_back(std::move(input).value());
+    auto rebuilt = vdc::cycles::build_cycle_topology(owner_input);
     if (!rebuilt) {
         return rebuilt.error();
-    }
-
-    auto replaced = replace_vertex_cycle_topology(owner, cell_by_index, rebuilt.value(), topology);
-    if (!replaced) {
-        return replaced.error();
-    }
-    auto compatibility = apply_explicit_cycles_to_legacy_view(owner, rebuilt.value());
-    if (!compatibility) {
-        return compatibility.error();
     }
 
     const auto *rebuilt_cycles = rebuilt.value().cycles(owner->info().metadata.id);
@@ -867,6 +712,11 @@ static vdc::Result<bool> rebuild_repair_cycles_for_vertex(
                                     [](const vdc::cycles::Cycle &cycle) {
                                         return cycle.closure == vdc::cycles::CycleClosure::Closed;
                                     });
+    auto replaced =
+        replace_vertex_cycle_topology(owner, cell_by_index, std::move(rebuilt).value(), topology);
+    if (!replaced) {
+        return replaced.error();
+    }
     return closed;
 }
 
@@ -959,6 +809,15 @@ static int cycle_index_at_vertex(const vdc::cycles::CycleTopology &topology, Ver
     const int slot = (local_vertex - ((facet_index + 1) % 4) + 4) % 4;
     if (slot < 0 || slot >= 3) {
         return -1;
+    }
+    const auto *owner_cycles = topology.cycles(x->info().metadata.id);
+    if (owner_cycles != nullptr && owner_cycles->size() == 1U &&
+        owner_cycles->front().owner == x->info().metadata.id &&
+        owner_cycles->front().id == vdc::cycles::CycleId{0U}) {
+        // Production callers have already established that the facet is incident on x. Preserve
+        // the legacy single-cycle fast path without weakening containing_cycle() for arbitrary
+        // validation queries.
+        return 0;
     }
     const auto *assignment = topology.assignment(vdc::cycles::FacetVertexKey{
         vdc::cycles::FacetKey{cell->info().metadata.id, static_cast<std::uint8_t>(facet_index)},
@@ -1284,6 +1143,7 @@ modify_cycles_pass(Delaunay &dt, vdc::cycles::CycleTopology &topology,
     // can reintroduce conflicts. Alternate the two until both are satisfied.
     const bool decider_active = (initial_states != nullptr && !initial_states->empty());
     const std::size_t maximum_rounds = decider_active ? options.maximum_rounds : 1U;
+    bool conflicts_known_empty = false;
     for (std::size_t round = 0; round < maximum_rounds; ++round) {
         result.rounds = round + 1U;
 
@@ -1294,8 +1154,10 @@ modify_cycles_pass(Delaunay &dt, vdc::cycles::CycleTopology &topology,
                 dt, ambiguous_edges, cell_by_index, edge_matching_states, topology);
             result.problematic_edges = static_cast<int>(conflicts.edges.size());
             if (conflicts.edges.empty()) {
+                conflicts_known_empty = true;
                 break;
             }
+            conflicts_known_empty = false;
 
             dirty_vertices = std::move(conflicts.vertices);
             for (const Edge &edge : conflicts.edges) {
@@ -1394,6 +1256,7 @@ modify_cycles_pass(Delaunay &dt, vdc::cycles::CycleTopology &topology,
             if (reverted_this_round == 0U) {
                 break;
             }
+            conflicts_known_empty = false;
 
             auto reduced_validation = rebuild_and_find_invalid();
             if (!reduced_validation) {
@@ -1403,8 +1266,11 @@ modify_cycles_pass(Delaunay &dt, vdc::cycles::CycleTopology &topology,
         }
     } // outer conflict/validation rounds
 
-    const CyclePairConflictScan final_conflicts = find_cycle_pair_conflicts(
-        dt, ambiguous_edges, cell_by_index, edge_matching_states, topology);
+    CyclePairConflictScan final_conflicts;
+    if (!conflicts_known_empty) {
+        final_conflicts = find_cycle_pair_conflicts(dt, ambiguous_edges, cell_by_index,
+                                                    edge_matching_states, topology);
+    }
     std::vector<Vertex_handle> repair_invalid;
     for (const auto &[vertex_id, vertex] : repair_touched_vertices) {
         const auto *cycles = topology.cycles(vertex_id);

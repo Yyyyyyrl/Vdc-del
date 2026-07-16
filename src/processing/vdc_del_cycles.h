@@ -172,10 +172,6 @@ EdgeMatchingStateMap compute_centroid_pairing_states(const Delaunay &dt,
                                                      const vdc::ScalarGrid &grid, float isovalue,
                                                      PairingDeciderStats *stats = nullptr);
 
-/** Compare the explicit topology with the transitional legacy cycle/cache view. */
-vdc::Result<void> verify_legacy_cycle_topology_parity(const Delaunay &dt,
-                                                      const vdc::cycles::CycleTopology &topology);
-
 // ============================================================================
 // Statistics Tracking
 // ============================================================================
@@ -220,16 +216,6 @@ compute_cycle_isovertices(Delaunay &dt, const vdc::ScalarGrid &grid,
 // ============================================================================
 // Helper Functions
 // ============================================================================
-
-/**
- * @brief Find which cycle contains a given facet for a vertex.
- *
- * @param v_handle Handle to the Delaunay vertex.
- * @param cell_index Index of the cell containing the facet.
- * @param facet_index Index of the facet within the cell (0-3).
- * @return Cycle index (0-based), or -1 if not found.
- */
-int find_cycle_containing_facet(Vertex_handle v_handle, int cell_index, int facet_index);
 
 } // namespace vdc
 

@@ -70,13 +70,46 @@ python3 scripts/run_regression.py characterize \
 
 python3 scripts/run_regression.py compare \
   --baseline artifacts/baseline-characterization/manifest.json \
-  --candidate artifacts/candidate-characterization/manifest.json
+  --candidate artifacts/candidate-characterization/manifest.json \
+  --meshdist build-release/vdc-meshdist \
+  --require-mesh-distance \
+  --output artifacts/characterization-comparison.json
 ```
 
-The comparison command returns nonzero for unregistered differences. Pure code motion requires
-byte-identical meshes. A registered numerical change must retain the invariants and tolerance stated
-in the behavior-change table. Never update a golden merely to make a failure disappear: establish
-whether it is a defect, an intended registered change, or nondeterminism first.
+The comparison consumes `tests/characterization/intended_changes.json` and returns nonzero for
+matrix or fixture-fingerprint mismatches, nondeterminism, unregistered differences, or failed
+mesh-distance bounds. Pure code motion still requires byte-identical meshes; the sampled distance
+adds an independently calibrated `1e-12` fraction of the baseline bounding-box diagonal when both
+captures contain a nonempty OFF mesh. A registered numerical change must retain the invariants and
+tolerance stated in the behavior-change table. Never update a golden merely to make a failure
+disappear: establish whether
+it is a defect, an intended registered change, or nondeterminism first.
+
+The generated tier contains 78 deterministic cells. It includes the plane, sphere, saddle,
+boundary-crossing, checkerboard/multi-cycle, minimal-grid, empty-surface, nonuniform-origin,
+anisotropic, and thin-slab fields; nominal, lattice-tie, zero, negative, and near-range isovalues;
+supersampling factors 2 and 3; and every self-intersection trace environment toggle. The six toggles
+are cleared from the inherited process environment before each case and then set only as declared by
+the matrix. The active cases use `randomint_seed23_ascii.nrrd` at isovalue 5 with known unresolved
+multi-cycle vertices 111 and 163. Each toggle cell removes only its targeted variable while keeping
+required companion variables in a control run. Vertex, vertex-list, dump-directory, and unresolved-A
+controls must produce evidence. `VDC_LOG_SELFI_WITHIN=1` remains legacy-inert, and the intersection
+detail toggle is conditionally inert because this fixture produces no detail events; both must
+remain behaviorally identical to their targeted controls.
+
+The random differential gate remains optional because `ijkgenscalar` is external. When available,
+it generates each fresh field once, runs both binaries twice on that exact field, checks
+determinism, verifies the field hash before and after every extraction, and measures the
+baseline/candidate outputs:
+
+```sh
+python3 scripts/run_regression.py spot-check \
+  --baseline-binary artifacts/baseline-bin/vdc-del \
+  --candidate-binary build-release/vdc-del \
+  --ijkgenscalar tool/ijkgenscalar \
+  --meshdist build-release/vdc-meshdist \
+  --output-dir artifacts/random-spot-check
+```
 
 ## Benchmark runner
 
@@ -110,6 +143,90 @@ python3 scripts/run_benchmarks.py compare \
   --candidate artifacts/benchmarks/candidate \
   --max-regression-percent 10
 ```
+
+Comparison enforces the selected total metric and every comparable, positive-baseline per-phase
+median at the same 10% bound by default. A positive baseline phase missing from the candidate is a
+failure; new candidate phases and zero-duration baseline medians are recorded as not comparable
+while the total bound still applies. Use `--max-phase-regression-percent` only when a separately
+justified phase bound is needed. If both reports were run with `--keep-meshes`, pass `--meshdist` to
+record and enforce the sampled baseline/candidate distance. `--require-mesh-distance` requires that
+tool and turns a missing retained OFF mesh into a failure. Input and emitted JSON reports reject
+`NaN` and infinities at every nesting level.
+
+A random benchmark A/B uses the same seed/settings and retained outputs on both sides:
+
+```sh
+python3 scripts/run_benchmarks.py random \
+  --binary artifacts/baseline-bin/vdc-del \
+  --ijkgenscalar tool/ijkgenscalar --skip-ijk --keep-fields --keep-meshes \
+  --seed 23 --output-dir artifacts/benchmarks/random-baseline
+python3 scripts/run_benchmarks.py random \
+  --binary build-release/vdc-del \
+  --ijkgenscalar tool/ijkgenscalar --skip-ijk --keep-fields --keep-meshes \
+  --seed 23 --output-dir artifacts/benchmarks/random-candidate
+python3 scripts/run_benchmarks.py compare \
+  --baseline artifacts/benchmarks/random-baseline \
+  --candidate artifacts/benchmarks/random-candidate \
+  --meshdist build-release/vdc-meshdist --require-mesh-distance
+```
+
+## Opt-in local-data characterization
+
+The manual local-corpus gate uses benchmark reports for timing, retained meshes, input fingerprints,
+and every `ijkmeshinfo` invariant. It records existing non-manifold or intersection counts rather
+than assuming every legacy output is clean; comparison requires candidate metrics to equal the
+frozen baseline. Capture both sides on the same host with identical settings:
+
+```sh
+python3 scripts/run_benchmarks.py datasets \
+  --binary artifacts/baseline-bin/vdc-del \
+  --data-dir data/volvis --ijkmeshinfo tool/ijkmeshinfo \
+  --case fuel:70.5 --case aneurysm:30.5 \
+  --case engine:100.5 --case silicium:120.5 \
+  --configuration default \
+  --jobs 1 --repetitions 3 --quality-policy record --keep-meshes \
+  --output-dir artifacts/local-data/baseline
+
+python3 scripts/run_benchmarks.py datasets \
+  --binary build-release/vdc-del \
+  --data-dir data/volvis --ijkmeshinfo tool/ijkmeshinfo \
+  --case fuel:70.5 --case aneurysm:30.5 \
+  --case engine:100.5 --case silicium:120.5 \
+  --configuration default \
+  --jobs 1 --repetitions 3 --quality-policy record --keep-meshes \
+  --output-dir artifacts/local-data/candidate
+
+python3 scripts/run_benchmarks.py compare \
+  --baseline artifacts/local-data/baseline \
+  --candidate artifacts/local-data/candidate \
+  --max-regression-percent 10 \
+  --ignore-phase-regressions \
+  --meshdist build-release/vdc-meshdist \
+  --require-mesh-distance \
+  --output-dir artifacts/local-data/comparison
+```
+
+This cross-revision gate treats the reported total median as authoritative. The modular pipeline
+moves validation and data preparation between named phases, so its individual phase medians are
+retained as telemetry but are not compared to the pre-refactor phase boundaries. Comparisons
+between builds with the same stage layout keep the runner's default per-phase enforcement.
+
+Expose the same A/B gate through CTest by opting in at configure time. Configuration fails if the
+corpus, IJK executable, or frozen report is missing; default builds remain independent of them:
+
+```sh
+cmake --preset dev \
+  -DVDC_ENABLE_LOCAL_DATA_TESTS=ON \
+  -DVDC_LOCAL_DATA_DIR="$PWD/data/volvis" \
+  -DVDC_LOCAL_IJKMESHINFO="$PWD/tool/ijkmeshinfo" \
+  -DVDC_LOCAL_BASELINE_REPORT="$PWD/artifacts/local-data/baseline" \
+  -DVDC_LOCAL_DATA_CASES='fuel:70.5;aneurysm:30.5;engine:100.5;silicium:120.5'
+ctest --preset dev -L local-data
+```
+
+Comparison rejects changes in mode, job count, timing mode, repetitions, host
+platform/machine/processor/CPU count, input bytes, or IJK metrics. Retained OFF files are rehashed
+before `vdc-meshdist`; its threshold is a fraction of the baseline bounding-box diagonal.
 
 External IJK executables are optional benchmark dependencies, not correctness dependencies. Pass
 their paths explicitly when a selected benchmark mode needs them. Results and generated meshes stay

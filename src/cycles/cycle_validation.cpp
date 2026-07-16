@@ -1,5 +1,5 @@
 //! @file cycle_validation.cpp
-//! @brief Shared self-intersection predicates for legacy cycle positioning.
+//! @brief Shared self-intersection predicates for cycle positioning.
 
 #include "cycles/cycle_validation.h"
 
@@ -22,42 +22,44 @@ using vdc::geometry::triangles_have_nontrivial_intersection;
     return cells[static_cast<std::size_t>(index)];
 }
 
-[[nodiscard]] int find_cycle_containing_facet_legacy(Vertex_handle vertex, const int cell_index,
-                                                     const int facet_index) {
-    const auto &cycles = vertex->info().facet_cycles;
-
-    if (cycles.size() == 1) {
+[[nodiscard]] int find_cycle_containing_facet(const CycleTopology &topology, Vertex_handle vertex,
+                                              const int cell_index, const int facet_index) {
+    if (cell_index < 0 || facet_index < 0 || facet_index >= 4) {
+        return -1;
+    }
+    const auto *owner_cycles = topology.cycles(vertex->info().metadata.id);
+    if (owner_cycles != nullptr && owner_cycles->size() == 1U &&
+        owner_cycles->front().owner == vertex->info().metadata.id &&
+        owner_cycles->front().id == CycleId{0U}) {
+        // collect_cycle_triangles() only asks about marked facets that contain this vertex.
         return 0;
     }
-
-    for (std::size_t cycle = 0; cycle < cycles.size(); ++cycle) {
-        for (const auto &[candidate_cell, candidate_facet] : cycles[cycle]) {
-            if (candidate_cell == cell_index && candidate_facet == facet_index) {
-                return static_cast<int>(cycle);
-            }
-        }
-    }
-
-    return -1;
+    const Cycle *cycle = topology.containing_cycle(
+        vertex->info().metadata.id, FacetKey{CellId{static_cast<std::size_t>(cell_index)},
+                                             static_cast<std::uint8_t>(facet_index)});
+    return cycle == nullptr ? -1 : cycle->id.legacy_value();
 }
 
 } // namespace
 
-std::vector<Triangle_3> collect_cycle_triangles(const Delaunay &dt, Vertex_handle vertex,
-                                                const int cycle_index, const Point &cycle_isovertex,
+std::vector<Triangle_3> collect_cycle_triangles(const Delaunay &dt, const CycleTopology &topology,
+                                                Vertex_handle vertex, const int cycle_index,
+                                                const Point &cycle_isovertex,
                                                 const std::vector<Cell_handle> &cell_by_index) {
     (void)dt;
     std::vector<Triangle_3> triangles;
-    const auto &cycles = vertex->info().facet_cycles;
+    const auto *cycles = topology.cycles(vertex->info().metadata.id);
 
-    if (cycle_index < 0 || cycle_index >= static_cast<int>(cycles.size())) {
+    if (cycles == nullptr || cycle_index < 0 || cycle_index >= static_cast<int>(cycles->size())) {
         return triangles;
     }
 
-    const auto &cycle_facets = cycles[static_cast<std::size_t>(cycle_index)];
+    const auto &cycle_facets = (*cycles)[static_cast<std::size_t>(cycle_index)].facets;
     triangles.reserve(cycle_facets.size());
 
-    for (const auto &[cell_index, facet_index] : cycle_facets) {
+    for (const FacetKey facet : cycle_facets) {
+        const int cell_index = facet.cell.legacy_value();
+        const int facet_index = static_cast<int>(facet.facet_index);
         Cell_handle cell = lookup_cell(cell_by_index, cell_index);
         if (cell == Cell_handle()) {
             continue;
@@ -90,13 +92,13 @@ std::vector<Triangle_3> collect_cycle_triangles(const Delaunay &dt, Vertex_handl
         Vertex_handle vertex1 = other_vertices[0];
         Vertex_handle vertex2 = other_vertices[1];
 
-        const int cycle1 = find_cycle_containing_facet_legacy(vertex1, cell_index, facet_index);
+        const int cycle1 = find_cycle_containing_facet(topology, vertex1, cell_index, facet_index);
         if (cycle1 >= 0 && cycle1 < static_cast<int>(vertex1->info().cycle_isovertices.size())) {
             p2 = vertex1->info().cycle_isovertices[static_cast<std::size_t>(cycle1)];
             found_p2 = true;
         }
 
-        const int cycle2 = find_cycle_containing_facet_legacy(vertex2, cell_index, facet_index);
+        const int cycle2 = find_cycle_containing_facet(topology, vertex2, cell_index, facet_index);
         if (cycle2 >= 0 && cycle2 < static_cast<int>(vertex2->info().cycle_isovertices.size())) {
             p3 = vertex2->info().cycle_isovertices[static_cast<std::size_t>(cycle2)];
             found_p3 = true;
@@ -111,14 +113,15 @@ std::vector<Triangle_3> collect_cycle_triangles(const Delaunay &dt, Vertex_handl
 }
 
 int count_self_intersection_pairs(Vertex_handle vertex, const std::vector<Point> &cycle_isovertices,
-                                  const Delaunay &dt, const std::vector<Cell_handle> &cell_by_index,
+                                  const Delaunay &dt, const CycleTopology &topology,
+                                  const std::vector<Cell_handle> &cell_by_index,
                                   const int max_count) {
     if (max_count <= 0) {
         return 0;
     }
 
-    const auto &cycles = vertex->info().facet_cycles;
-    const std::size_t num_cycles = cycles.size();
+    const auto *cycles = topology.cycles(vertex->info().metadata.id);
+    const std::size_t num_cycles = cycles == nullptr ? 0U : cycles->size();
     if (num_cycles < 1) {
         return 0;
     }
@@ -146,8 +149,8 @@ int count_self_intersection_pairs(Vertex_handle vertex, const std::vector<Point>
         if (cycle >= cycle_isovertices.size()) {
             break;
         }
-        cycle_triangles[cycle] = collect_cycle_triangles(dt, vertex, static_cast<int>(cycle),
-                                                         cycle_isovertices[cycle], cell_by_index);
+        cycle_triangles[cycle] = collect_cycle_triangles(
+            dt, topology, vertex, static_cast<int>(cycle), cycle_isovertices[cycle], cell_by_index);
     }
 
     for (std::size_t cycle = 0; cycle < num_cycles; ++cycle) {
@@ -184,16 +187,19 @@ int count_self_intersection_pairs(Vertex_handle vertex, const std::vector<Point>
 }
 
 bool check_self_intersection(Vertex_handle vertex, const std::vector<Point> &cycle_isovertices,
-                             const Delaunay &dt, const std::vector<Cell_handle> &cell_by_index,
-                             const bool enable_debug_trace, vdc::DiagnosticSink *debug_sink) {
+                             const Delaunay &dt, const CycleTopology &topology,
+                             const std::vector<Cell_handle> &cell_by_index,
+                             const bool enable_debug_trace, vdc::DiagnosticSink *debug_sink,
+                             CycleResolutionObserver *observer) {
     const int vertex_index = vertex->info().metadata.id.legacy_value();
-    const bool trace_details = enable_debug_trace &&
-                               vdc::debug::trace_selfi_enabled(vertex_index) &&
-                               vdc::debug::trace_selfi_intersection_details_enabled();
-    const bool log_within = enable_debug_trace && vdc::debug::log_selfi_within_cycle_vertices();
+    const bool trace_details = enable_debug_trace && observer != nullptr &&
+                               observer->traces_vertex(vertex_index) &&
+                               observer->traces_intersection_details();
+    const bool log_within =
+        enable_debug_trace && observer != nullptr && observer->logs_within_cycle_vertices();
 
-    const auto &cycles = vertex->info().facet_cycles;
-    const std::size_t num_cycles = cycles.size();
+    const auto *cycles = topology.cycles(vertex->info().metadata.id);
+    const std::size_t num_cycles = cycles == nullptr ? 0U : cycles->size();
 
     if (num_cycles < 1) {
         return false;
@@ -222,14 +228,14 @@ bool check_self_intersection(Vertex_handle vertex, const std::vector<Point> &cyc
         }
     }
 
-    if (num_cycles == 1 && cycles[0].size() < 4) {
+    if (num_cycles == 1 && (*cycles)[0].facets.size() < 4) {
         return false;
     }
 
     std::vector<std::vector<Triangle_3>> cycle_triangles(num_cycles);
     for (std::size_t cycle = 0; cycle < num_cycles; ++cycle) {
-        cycle_triangles[cycle] = collect_cycle_triangles(dt, vertex, static_cast<int>(cycle),
-                                                         cycle_isovertices[cycle], cell_by_index);
+        cycle_triangles[cycle] = collect_cycle_triangles(
+            dt, topology, vertex, static_cast<int>(cycle), cycle_isovertices[cycle], cell_by_index);
     }
 
     for (std::size_t cycle = 0; cycle < num_cycles; ++cycle) {
@@ -264,17 +270,18 @@ bool check_self_intersection(Vertex_handle vertex, const std::vector<Point> &cyc
 
 std::optional<SelfIntersectionWitness>
 find_self_intersection_witness(Vertex_handle vertex, const std::vector<Point> &cycle_isovertices,
-                               const Delaunay &dt, const std::vector<Cell_handle> &cell_by_index) {
-    const auto &cycles = vertex->info().facet_cycles;
-    const std::size_t num_cycles = cycles.size();
+                               const Delaunay &dt, const CycleTopology &topology,
+                               const std::vector<Cell_handle> &cell_by_index) {
+    const auto *cycles = topology.cycles(vertex->info().metadata.id);
+    const std::size_t num_cycles = cycles == nullptr ? 0U : cycles->size();
     if (num_cycles < 1) {
         return std::nullopt;
     }
 
     std::vector<std::vector<Triangle_3>> cycle_triangles(num_cycles);
     for (std::size_t cycle = 0; cycle < num_cycles; ++cycle) {
-        cycle_triangles[cycle] = collect_cycle_triangles(dt, vertex, static_cast<int>(cycle),
-                                                         cycle_isovertices[cycle], cell_by_index);
+        cycle_triangles[cycle] = collect_cycle_triangles(
+            dt, topology, vertex, static_cast<int>(cycle), cycle_isovertices[cycle], cell_by_index);
     }
 
     for (std::size_t cycle = 0; cycle < num_cycles; ++cycle) {

@@ -5,11 +5,7 @@
 
 #include "cycles/cycle_positioning.h"
 #include "processing/vdc_isovertex_snapshot.h"
-
-#include <exception>
-#include <string>
-#include <utility>
-#include <vector>
+#include "vdc_debug.h"
 
 namespace vdc {
 namespace {
@@ -34,52 +30,15 @@ compute_cycle_isovertices(Delaunay &dt, const vdc::ScalarGrid &grid,
                           const vdc::cycles::CycleTopology &topology, float isovalue,
                           const CycleIsovertexOptions &options) {
     vdc::isovertex_snapshot::Recorder recorder(snapshot_options(options));
-    vdc::cycles::CycleResolutionObserver *observer = recorder.enabled() ? &recorder : nullptr;
+    vdc::debug::CycleTraceRecorder trace_recorder(
+        vdc::debug::cycle_trace_config_from_environment(options),
+        recorder.enabled() ? &recorder : nullptr);
+    vdc::cycles::CycleResolutionObserver *observer =
+        trace_recorder.enabled() ? &trace_recorder : nullptr;
 
-    auto resolution =
-        vdc::cycles::compute_cycle_positions(dt, grid, topology, isovalue, options, observer);
-    if (!resolution) {
-        return resolution.error();
-    }
-
-    try {
-        const vdc::cycles::CyclePositions &positions = resolution.value().positions;
-        for (auto vertex = dt.finite_vertices_begin(); vertex != dt.finite_vertices_end();
-             ++vertex) {
-            if (!vertex->info().active || vertex->info().is_dummy()) {
-                continue;
-            }
-            const auto *cycles = topology.cycles(vertex->info().metadata.id);
-            if (cycles == nullptr) {
-                return vdc::Error{
-                    vdc::ErrorCode::CycleResolutionFailed,
-                    "Cannot project cycle positions for an owner missing from the topology",
-                    {"owner=" + std::to_string(vertex->info().metadata.id.value)}};
-            }
-
-            auto &projected = vertex->info().cycle_isovertices;
-            projected.resize(cycles->size());
-            for (std::size_t index = 0; index < cycles->size(); ++index) {
-                const vdc::cycles::Cycle &cycle = (*cycles)[index];
-                const vdc::Point3d *position =
-                    positions.find(vdc::cycles::CycleAssignment{cycle.owner, cycle.id});
-                if (position == nullptr) {
-                    return vdc::Error{vdc::ErrorCode::CycleResolutionFailed,
-                                      "Cannot project a missing authoritative cycle position",
-                                      {"owner=" + std::to_string(cycle.owner.value),
-                                       "cycle=" + std::to_string(cycle.id.value)}};
-                }
-                projected[index] = Point(position->x, position->y, position->z);
-            }
-        }
-    } catch (const std::exception &exception) {
-        return vdc::Error{
-            vdc::ErrorCode::CycleResolutionFailed,
-            "Failed to project authoritative cycle positions into the legacy mesh view",
-            {std::string("exception=") + exception.what()}};
-    }
-
-    return resolution;
+    return vdc::cycles::compute_cycle_positions(
+        dt, grid, topology, isovalue, options, observer,
+        vdc::cycles::CycleInputValidation::AlreadyValidated);
 }
 
 } // namespace vdc

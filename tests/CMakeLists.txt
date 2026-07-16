@@ -114,6 +114,12 @@ add_test(
 )
 set_tests_properties(unit.benchmark_runner PROPERTIES LABELS unit)
 
+add_test(
+  NAME unit.regression_runner
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_regression.py
+)
+set_tests_properties(unit.regression_runner PROPERTIES LABELS unit)
+
 if(TARGET vdc-cgal-mesher)
   add_test(
     NAME experimental.cgal_mesher
@@ -220,4 +226,86 @@ if(TARGET vdc-del)
       LABELS characterization
       TIMEOUT 300
   )
+
+  if(VDC_ENABLE_LOCAL_DATA_TESTS)
+    if(NOT IS_DIRECTORY "${VDC_LOCAL_DATA_DIR}")
+      message(FATAL_ERROR
+        "VDC_ENABLE_LOCAL_DATA_TESTS requires VDC_LOCAL_DATA_DIR: ${VDC_LOCAL_DATA_DIR}"
+      )
+    endif()
+    if(NOT EXISTS "${VDC_LOCAL_IJKMESHINFO}" OR IS_DIRECTORY "${VDC_LOCAL_IJKMESHINFO}")
+      message(FATAL_ERROR
+        "VDC_ENABLE_LOCAL_DATA_TESTS requires VDC_LOCAL_IJKMESHINFO: "
+        "${VDC_LOCAL_IJKMESHINFO}"
+      )
+    endif()
+    if(VDC_LOCAL_BASELINE_REPORT STREQUAL "")
+      message(FATAL_ERROR
+        "VDC_ENABLE_LOCAL_DATA_TESTS requires VDC_LOCAL_BASELINE_REPORT"
+      )
+    endif()
+    set(vdc_local_baseline_json "${VDC_LOCAL_BASELINE_REPORT}")
+    if(IS_DIRECTORY "${vdc_local_baseline_json}")
+      string(APPEND vdc_local_baseline_json "/report.json")
+    endif()
+    if(NOT EXISTS "${vdc_local_baseline_json}")
+      message(FATAL_ERROR
+        "VDC_LOCAL_BASELINE_REPORT has no report.json: ${VDC_LOCAL_BASELINE_REPORT}"
+      )
+    endif()
+    if(VDC_LOCAL_DATA_CASES STREQUAL "")
+      message(FATAL_ERROR "VDC_ENABLE_LOCAL_DATA_TESTS requires VDC_LOCAL_DATA_CASES")
+    endif()
+    set(vdc_local_case_arguments)
+    foreach(vdc_local_case IN LISTS VDC_LOCAL_DATA_CASES)
+      list(APPEND vdc_local_case_arguments --case "${vdc_local_case}")
+    endforeach()
+
+    set(vdc_local_candidate_dir "${CMAKE_CURRENT_BINARY_DIR}/local-data-candidate")
+    add_test(
+      NAME characterization.local_data
+      COMMAND
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/run_benchmarks.py
+        datasets
+        --binary $<TARGET_FILE:vdc-del>
+        --data-dir ${VDC_LOCAL_DATA_DIR}
+        --ijkmeshinfo ${VDC_LOCAL_IJKMESHINFO}
+        ${vdc_local_case_arguments}
+        --configuration default
+        --jobs 1
+        --repetitions 3
+        --quality-policy record
+        --keep-meshes
+        --output-dir ${vdc_local_candidate_dir}
+    )
+    set_tests_properties(
+      characterization.local_data
+      PROPERTIES
+        LABELS "characterization;local-data"
+        TIMEOUT 1800
+    )
+
+    add_test(
+      NAME characterization.local_data_compare
+      COMMAND
+        ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/scripts/run_benchmarks.py
+        compare
+        --baseline ${VDC_LOCAL_BASELINE_REPORT}
+        --candidate ${vdc_local_candidate_dir}
+        --max-regression-percent 10
+        --ignore-phase-regressions
+        --meshdist $<TARGET_FILE:vdc-meshdist>
+        --require-mesh-distance
+        --output-dir ${CMAKE_CURRENT_BINARY_DIR}/local-data-comparison
+    )
+    set_tests_properties(
+      characterization.local_data_compare
+      PROPERTIES
+        DEPENDS characterization.local_data
+        LABELS "characterization;local-data"
+        TIMEOUT 1800
+    )
+  endif()
 endif()

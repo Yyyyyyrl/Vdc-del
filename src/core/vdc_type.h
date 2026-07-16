@@ -3,7 +3,6 @@
 
 #ifndef VDC_CORE_VDC_TYPE_H
 #define VDC_CORE_VDC_TYPE_H
-#include <utility>
 #include <vector>
 
 #include <CGAL/Delaunay_triangulation_3.h>
@@ -30,10 +29,6 @@ struct VertexInfo {
     vdc::delaunay::VertexMetadata metadata;
 
     bool active; //!< true if vertex is incident on any isosurface facet
-
-    //! Cycles of isosurface facets around this vertex.
-    //! Each cycle is a list of (cell_index, facet_index) pairs representing facets in the cycle.
-    std::vector<std::vector<std::pair<int, int>>> facet_cycles;
 
     //! Isosurface vertex positions for each cycle (one per cycle)
     std::vector<Point3> cycle_isovertices;

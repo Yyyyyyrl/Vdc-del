@@ -1,9 +1,12 @@
 #include "delaunay/delaunay_state.h"
 #include "processing/vdc_func.h"
 
+#include <CGAL/spatial_sort.h>
+
 #include <climits>
 #include <cmath>
 #include <exception>
+#include <map>
 #include <optional>
 
 namespace vdc {
@@ -148,12 +151,13 @@ vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangu
         return canonicalization.error();
     }
 
-    std::vector<std::pair<Point, VertexInfo>> delaunay_points;
-    delaunay_points.reserve(canonicalization.value().sites.size());
-    for (const auto &site : canonicalization.value().sites) {
-        VertexInfo info;
-        info.metadata = site.metadata;
-        delaunay_points.emplace_back(site.point, std::move(info));
+    // CGAL spatially sorts range insertions before inserting them. Preserve the
+    // frozen sort/hint schedule, including the positions of duplicate
+    // candidates, while inserting each canonical point exactly once.
+    std::vector<Point> insertion_schedule;
+    insertion_schedule.reserve(candidates.value().size());
+    for (const auto &candidate : candidates.value()) {
+        insertion_schedule.push_back(candidate.point);
     }
 
     dt.clear();
@@ -164,8 +168,27 @@ vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangu
         insert_timer.emplace(
             metrics->measure_named("Insert vertices", "3. Delaunay Triangulation Construction"));
     }
+    std::map<Point, Vertex_handle> inserted_vertices;
     try {
-        dt.insert(delaunay_points.begin(), delaunay_points.end());
+        CGAL::spatial_sort(insertion_schedule.begin(), insertion_schedule.end(), dt.geom_traits());
+        Vertex_handle hint;
+        for (const Point &point : insertion_schedule) {
+            const auto existing = inserted_vertices.find(point);
+            if (existing != inserted_vertices.end()) {
+                // A duplicate range insertion returns the existing handle and
+                // makes it the hint for the next point. Reproduce that state
+                // transition without reinserting the duplicate.
+                hint = existing->second;
+                continue;
+            }
+            hint = dt.insert(point, hint);
+            if (hint == Vertex_handle()) {
+                return vdc::Error{vdc::ErrorCode::DelaunayConstructionFailed,
+                                  "CGAL returned no vertex for a canonical Delaunay site",
+                                  {}};
+            }
+            inserted_vertices.emplace(point, hint);
+        }
     } catch (const std::exception &error) {
         return vdc::Error{vdc::ErrorCode::DelaunayConstructionFailed,
                           "CGAL failed while constructing the Delaunay triangulation",
@@ -173,6 +196,30 @@ vdc::Result<vdc::delaunay::SiteCanonicalizationStats> construct_delaunay_triangu
     }
     if (insert_timer) {
         insert_timer->stop();
+    }
+
+    std::optional<vdc::ScopedNamedTimer> vertex_info_timer;
+    if (metrics != nullptr) {
+        vertex_info_timer.emplace(
+            metrics->measure_named("Assign vertex info", "3. Delaunay Triangulation Construction"));
+    }
+    for (const auto &site : canonicalization.value().sites) {
+        const auto inserted = inserted_vertices.find(site.point);
+        if (inserted == inserted_vertices.end()) {
+            return vdc::Error{vdc::ErrorCode::DelaunayConstructionFailed,
+                              "A canonical Delaunay site was not inserted",
+                              {}};
+        }
+        inserted->second->info().metadata = site.metadata;
+    }
+    if (inserted_vertices.size() != canonicalization.value().sites.size()) {
+        return vdc::Error{vdc::ErrorCode::DelaunayConstructionFailed,
+                          "The inserted and canonical Delaunay site counts differ",
+                          {"inserted=" + std::to_string(inserted_vertices.size()),
+                           "canonical=" + std::to_string(canonicalization.value().sites.size())}};
+    }
+    if (vertex_info_timer) {
+        vertex_info_timer->stop();
     }
 
     // Assign indices to cells for debugging and tracking

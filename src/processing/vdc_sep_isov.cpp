@@ -35,66 +35,6 @@ static inline void decode_subgrid_loc(int subgrid_index, int factor, int loc[3])
     loc[2] = index;
 }
 
-Point compute_iso_crossing_point_accurate(const vdc::ScalarGrid &grid, int i, int j, int k,
-                                          float isovalue) {
-    if (i < 0 || j < 0 || k < 0 || i + 1 >= grid_sample_count(grid, 0) ||
-        j + 1 >= grid_sample_count(grid, 1) || k + 1 >= grid_sample_count(grid, 2)) {
-        throw std::out_of_range("Iso-crossing cube index is outside the grid cell range");
-    }
-
-    static const int cubeVertices[8][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
-                                           {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
-    static const int cubeEdges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
-                                         {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-
-    const float dx = 1.0F;
-    const float dy = 1.0F;
-    const float dz = 1.0F;
-    const float min_x = 0.0F;
-    const float min_y = 0.0F;
-    const float min_z = 0.0F;
-
-    const float base_x = static_cast<float>(i) * dx + min_x;
-    const float base_y = static_cast<float>(j) * dy + min_y;
-    const float base_z = static_cast<float>(k) * dz + min_z;
-
-    std::array<Point, 8> vertices;
-    std::array<float, 8> scalarValues;
-    for (std::size_t v = 0; v < vertices.size(); ++v) {
-        vertices[v] = Point(base_x + static_cast<float>(cubeVertices[v][0]) * dx,
-                            base_y + static_cast<float>(cubeVertices[v][1]) * dy,
-                            base_z + static_cast<float>(cubeVertices[v][2]) * dz);
-        scalarValues[v] = grid.value_unchecked(static_cast<std::size_t>(i + cubeVertices[v][0]),
-                                               static_cast<std::size_t>(j + cubeVertices[v][1]),
-                                               static_cast<std::size_t>(k + cubeVertices[v][2]));
-    }
-
-    std::vector<Point> intersectionPoints;
-    for (const auto &edge : cubeEdges) {
-        const std::size_t idx1 = static_cast<std::size_t>(edge[0]);
-        const std::size_t idx2 = static_cast<std::size_t>(edge[1]);
-        const float val1 = scalarValues[idx1];
-        const float val2 = scalarValues[idx2];
-
-        if ((val1 < isovalue && val2 >= isovalue) || (val1 >= isovalue && val2 < isovalue)) {
-            Point intersect =
-                interpolate(vertices[idx1], vertices[idx2], val1, val2, isovalue, grid);
-            intersectionPoints.push_back(intersect);
-        }
-    }
-
-    if (!intersectionPoints.empty()) {
-        Point centroid(0, 0, 0);
-        for (const auto &pt : intersectionPoints) {
-            centroid = Point(centroid.x() + pt.x(), centroid.y() + pt.y(), centroid.z() + pt.z());
-        }
-        float n = static_cast<float>(intersectionPoints.size());
-        return Point(centroid.x() / n, centroid.y() / n, centroid.z() / n);
-    }
-
-    return Point(base_x + 0.5f * dx, base_y + 0.5f * dy, base_z + 0.5f * dz);
-}
-
 static int determine_subgrid_index(const Point &isoCrossingPoint, const Cube &cube, int factor,
                                    int loc_out[3]) {
     const float dx = 1.0F;
@@ -189,8 +129,9 @@ std::vector<Cube> separate_active_cubes(std::vector<Cube> &activeCubes, const vd
     const int clearance = std::max(0, sep_dist - 1);
 
     for (Cube &cube : activeCubes) {
-        cube.accurateIsoCrossing = compute_iso_crossing_point_accurate(
-            grid, cube.indices[0], cube.indices[1], cube.indices[2], isovalue);
+        cube.accurateIsoCrossing =
+            compute_iso_crossing_point(grid, cube.indices[0], cube.indices[1], cube.indices[2],
+                                       isovalue, IsoCrossingAverage::DivideByCount);
 
         int loc[3];
         int sub_idx = determine_subgrid_index(cube.accurateIsoCrossing, cube, factor, loc);

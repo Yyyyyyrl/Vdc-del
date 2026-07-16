@@ -7,6 +7,7 @@
 #include "core/vdc_type.h"
 #include "cycles/cycle_resolution_observer.h"
 #include "cycles/cycle_resolution_types.h"
+#include "cycles/cycle_types.h"
 #include "vdc/diagnostics.h"
 #include "vdc/scalar_grid.h"
 
@@ -79,68 +80,47 @@ struct CycleFoldoverEdgeInfo {
     const Delaunay& dt);
 
 [[nodiscard]] CycleMoveCapBound compute_cycle_maxdist_to_opposite_face_planes(
-    const Delaunay& dt,
-    const std::vector<Cell_handle>& cell_by_index,
-    Vertex_handle vertex,
-    int cycle_index,
-    const StrictTetPreservationContext& strict_context,
-    const Vector3* move_direction,
-    vdc::DiagnosticSink* debug_sink = nullptr);
+    const Delaunay &dt, const CycleTopology &topology,
+    const std::vector<Cell_handle> &cell_by_index, Vertex_handle vertex, int cycle_index,
+    const StrictTetPreservationContext &strict_context, const Vector3 *move_direction,
+    vdc::DiagnosticSink *debug_sink = nullptr, CycleResolutionObserver *observer = nullptr);
 
 [[nodiscard]] bool apply_dihedral_orientation_gate_to_cycle_position(
-    const Delaunay& dt,
-    const std::vector<Cell_handle>& cell_by_index,
-    Vertex_handle vertex,
-    int cycle_index,
-    Point& position,
-    const StrictTetPreservationContext& strict_context);
+    const Delaunay &dt, const CycleTopology &topology,
+    const std::vector<Cell_handle> &cell_by_index, Vertex_handle vertex, int cycle_index,
+    Point &position, const StrictTetPreservationContext &strict_context);
 
-[[nodiscard]] CycleFoldoverEdgeInfo detect_cycle_crossover_edge_direction(
-    Vertex_handle vertex,
-    const std::vector<std::pair<int, int>>& cycle_facets,
-    const std::vector<Cell_handle>& cell_by_index,
-    const Delaunay& dt,
-    int* candidate_edges_ge4_out);
+[[nodiscard]] CycleFoldoverEdgeInfo
+detect_cycle_crossover_edge_direction(Vertex_handle vertex,
+                                      const std::vector<FacetKey> &cycle_facets,
+                                      const std::vector<Cell_handle> &cell_by_index,
+                                      const Delaunay &dt, int *candidate_edges_ge4_out);
 
-[[nodiscard]] std::vector<std::pair<int, int>> simplify_cycle_facets(
-    Vertex_handle vertex,
-    const std::vector<std::pair<int, int>>& cycle_facets,
-    const std::vector<Cell_handle>& cell_by_index,
-    const Delaunay& dt,
-    int cycle_index,
-    vdc::DiagnosticSink* debug_sink = nullptr);
+[[nodiscard]] std::vector<FacetKey> simplify_cycle_facets(
+    const CycleTopology &topology, Vertex_handle vertex, const std::vector<FacetKey> &cycle_facets,
+    const std::vector<Cell_handle> &cell_by_index, const Delaunay &dt, int cycle_index,
+    vdc::DiagnosticSink *debug_sink = nullptr, CycleResolutionObserver *observer = nullptr);
 
 [[nodiscard]] bool compute_cycle_separating_direction(
-    Vertex_handle vertex,
-    const std::vector<std::pair<int, int>>& cycle_facets,
-    const std::vector<Cell_handle>& cell_by_index,
-    const Delaunay& dt,
-    int cycle_index,
-    float separation_direction[3],
-    const std::string& trace_suffix = "",
-    vdc::DiagnosticSink* debug_sink = nullptr);
+    const CycleTopology &topology, Vertex_handle vertex, const std::vector<FacetKey> &cycle_facets,
+    const std::vector<Cell_handle> &cell_by_index, const Delaunay &dt, int cycle_index,
+    float separation_direction[3], const std::string &trace_suffix = "",
+    vdc::DiagnosticSink *debug_sink = nullptr, CycleResolutionObserver *observer = nullptr);
 
 //! Debug-facing relaxed-context entry point for replaying candidate resolution.
 [[nodiscard]] ResolutionResult try_resolve_multicycle_by_cycle_separation_tests(
-    Vertex_handle vertex,
-    std::vector<Point>& cycle_isovertices,
-    const Delaunay& dt,
-    const std::vector<Cell_handle>& cell_by_index,
-    std::vector<Point>* geometric_attempt_positions_out,
-    bool use_sep_dir,
-    vdc::DiagnosticSink* debug_sink = nullptr);
+    const CycleTopology &topology, Vertex_handle vertex, std::vector<Point> &cycle_isovertices,
+    const Delaunay &dt, const std::vector<Cell_handle> &cell_by_index,
+    std::vector<Point> *geometric_attempt_positions_out, bool use_sep_dir,
+    vdc::DiagnosticSink *debug_sink = nullptr, CycleResolutionObserver *observer = nullptr);
 
 //! Run the active Stage 2 stabilization passes in deterministic legacy order.
 //! Returns the number of passes that were executed.
 [[nodiscard]] std::size_t resolve_multicycle_self_intersections(
-    Delaunay& dt,
-    const std::vector<Cell_handle>& cell_by_index,
-    const std::vector<Vertex_handle>& multi_cycle_vertices,
-    IsovertexComputationStats& stats,
-    const CycleIsovertexOptions& options,
-    double foldover_sphere_radius,
-    const StrictTetPreservationContext& strict_context,
-    CycleResolutionObserver* observer);
+    Delaunay &dt, const CycleTopology &topology, const std::vector<Cell_handle> &cell_by_index,
+    const std::vector<Vertex_handle> &multi_cycle_vertices, IsovertexComputationStats &stats,
+    const CycleIsovertexOptions &options, double foldover_sphere_radius,
+    const StrictTetPreservationContext &strict_context, CycleResolutionObserver *observer);
 
 } // namespace vdc::cycles
 

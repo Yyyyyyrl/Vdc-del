@@ -1,5 +1,32 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "fixture_tiers": {
+    "generated": [
+      "axis_plane_float_ascii.nrrd",
+      "tilted_plane_float_ascii.nrrd",
+      "sphere_float_gzip.nrrd",
+      "saddle_float.nrrd",
+      "boundary_crossing_float_ascii.nrrd",
+      "multicycle_checkerboard_float_ascii.nrrd",
+      "nonuniform_origin_float.nrrd",
+      "minimal_tie_float_ascii.nrrd",
+      "all_positive_float.nrrd",
+      "all_negative_float_ascii.nrrd",
+      "anisotropic_float_ascii.nrrd",
+      "thin_slab_float_ascii.nrrd"
+    ],
+    "tracked_storage": [
+      "sphere_float_gzip.nrrd",
+      "plane_uchar.nrrd",
+      "sphere_ushort.nrrd"
+    ],
+    "local_data": [
+      "fuel:70.5",
+      "aneurysm:30.5",
+      "engine:100.5",
+      "silicium:120.5"
+    ]
+  },
   "cases": [
     {"name": "help", "arguments": ["-help"], "mesh": false},
     {"name": "help_short", "arguments": ["-h"], "mesh": false},
@@ -52,6 +79,32 @@
     {"name": "delaunay_dump", "arguments": ["-out_delv", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
     {"name": "delaunay_negative_bbox", "arguments": ["-out_delv", "-1 -1 -1", "6 6 6", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": false},
     {"name": "delaunay_reversed_bbox", "arguments": ["-out_delv", "6 6 6", "-1 -1 -1", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": false},
-    {"name": "trace_and_debug", "arguments": ["-debug", "-multi_isov_trace", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true}
+    {"name": "trace_and_debug", "arguments": ["-debug", "-multi_isov_trace", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
+    {"name": "axis_plane_nominal", "arguments": ["-o", "mesh.off", "0.25", "{fixture}/axis_plane_float_ascii.nrrd"], "mesh": true},
+    {"name": "axis_plane_lattice_tie", "arguments": ["-o", "mesh.off", "0", "{fixture}/axis_plane_float_ascii.nrrd"], "mesh": true},
+    {"name": "tilted_plane_zero_tie", "arguments": ["-o", "mesh.off", "0", "{fixture}/tilted_plane_float_ascii.nrrd"], "mesh": true},
+    {"name": "tilted_plane_negative", "arguments": ["--", "-1", "{fixture}/tilted_plane_float_ascii.nrrd"], "mesh": true},
+    {"name": "boundary_crossing", "arguments": ["-o", "mesh.off", "0", "{fixture}/boundary_crossing_float_ascii.nrrd"], "mesh": true},
+    {"name": "multicycle_checkerboard", "arguments": ["-o", "mesh.off", "0", "{fixture}/multicycle_checkerboard_float_ascii.nrrd"], "mesh": true},
+    {"name": "minimal_2x2x2_tie", "arguments": ["-o", "mesh.off", "0", "{fixture}/minimal_tie_float_ascii.nrrd"], "mesh": true},
+    {"name": "all_negative_no_active", "arguments": ["-o", "mesh.off", "0", "{fixture}/all_negative_float_ascii.nrrd"], "mesh": true},
+    {"name": "anisotropic_spacing", "arguments": ["-o", "mesh.off", "0", "{fixture}/anisotropic_float_ascii.nrrd"], "mesh": true},
+    {"name": "thin_slab", "arguments": ["-o", "mesh.off", "0", "{fixture}/thin_slab_float_ascii.nrrd"], "mesh": true},
+    {"name": "sphere_below_min", "arguments": ["-o", "mesh.off", "0", "{fixture}/sphere_float_gzip.nrrd"], "mesh": false},
+    {"name": "sphere_near_min", "arguments": ["-o", "mesh.off", "0.87", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
+    {"name": "sphere_near_max", "arguments": ["-o", "mesh.off", "4.32", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
+    {"name": "supersample_3", "arguments": ["-supersample", "3", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
+    {"name": "foldover_sepdir_relax", "arguments": ["-foldover", "-use_sep_dir", "-move_cap_relax", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
+    {"name": "foldover_sepdir_no_cap", "arguments": ["-foldover", "-use_sep_dir", "-no_move_cap", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
+    {"name": "no_modify_cycles", "arguments": ["-no_modcyc", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
+    {"name": "refinement_flag_only", "arguments": ["-refine_small_angles", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
+    {"name": "format_last_wins", "arguments": ["-ply", "-off", "-o", "mesh.off", "25", "{fixture}/plane_uchar.nrrd"], "mesh": true},
+    {"name": "default_output_filename", "arguments": ["2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
+    {"name": "selfi_trace_vertex_env", "arguments": ["-debug", "-foldover", "-use_sep_dir", "-move_cap_strict", "-o", "mesh.off", "5", "{fixture}/randomint_seed23_ascii.nrrd"], "environment": {"VDC_TRACE_SELFI_VERTEX": "111", "VDC_TRACE_SELFI_DUMP_DIR": "{run}/selfi"}, "observation_target": "VDC_TRACE_SELFI_VERTEX", "control_environment": {"VDC_TRACE_SELFI_DUMP_DIR": "{run}/selfi"}, "expected_observable": true, "mesh": true},
+    {"name": "selfi_trace_vertices_env", "arguments": ["-debug", "-foldover", "-use_sep_dir", "-move_cap_strict", "-o", "mesh.off", "5", "{fixture}/randomint_seed23_ascii.nrrd"], "environment": {"VDC_TRACE_SELFI_VERTICES": "111,163", "VDC_TRACE_SELFI_DUMP_DIR": "{run}/selfi"}, "observation_target": "VDC_TRACE_SELFI_VERTICES", "control_environment": {"VDC_TRACE_SELFI_DUMP_DIR": "{run}/selfi"}, "expected_observable": true, "mesh": true},
+    {"name": "selfi_dump_dir_env", "arguments": ["-debug", "-foldover", "-use_sep_dir", "-move_cap_strict", "-o", "mesh.off", "5", "{fixture}/randomint_seed23_ascii.nrrd"], "environment": {"VDC_TRACE_SELFI_VERTEX": "111", "VDC_TRACE_SELFI_DUMP_DIR": "{run}/selfi"}, "observation_target": "VDC_TRACE_SELFI_DUMP_DIR", "control_environment": {"VDC_TRACE_SELFI_VERTEX": "111"}, "expected_observable": true, "mesh": true},
+    {"name": "selfi_log_unresolved_env", "arguments": ["-debug", "-foldover", "-use_sep_dir", "-move_cap_strict", "-o", "mesh.off", "5", "{fixture}/randomint_seed23_ascii.nrrd"], "environment": {"VDC_LOG_UNRESOLVED_A": "1"}, "observation_target": "VDC_LOG_UNRESOLVED_A", "control_environment": {}, "expected_observable": true, "mesh": true},
+    {"name": "selfi_log_within_env", "arguments": ["-debug", "-foldover", "-use_sep_dir", "-move_cap_strict", "-o", "mesh.off", "5", "{fixture}/randomint_seed23_ascii.nrrd"], "environment": {"VDC_LOG_SELFI_WITHIN": "1"}, "observation_target": "VDC_LOG_SELFI_WITHIN", "control_environment": {}, "expected_observable": false, "observation_note": "Legacy inert toggle: frozen and current implementations allocate trace state but emit no observable output.", "mesh": true},
+    {"name": "selfi_intersection_details_env", "arguments": ["-debug", "-foldover", "-use_sep_dir", "-move_cap_strict", "-o", "mesh.off", "5", "{fixture}/randomint_seed23_ascii.nrrd"], "environment": {"VDC_TRACE_SELFI_VERTEX": "111", "VDC_TRACE_SELFI_DUMP_DIR": "{run}/selfi", "VDC_TRACE_SELFI_INTERSECTION_DETAILS": "1"}, "observation_target": "VDC_TRACE_SELFI_INTERSECTION_DETAILS", "control_environment": {"VDC_TRACE_SELFI_VERTEX": "111", "VDC_TRACE_SELFI_DUMP_DIR": "{run}/selfi"}, "expected_observable": false, "observation_note": "Legacy conditionally inert toggle for this fixture: the traced cycles produce no intersection-detail events.", "mesh": true}
   ]
 }

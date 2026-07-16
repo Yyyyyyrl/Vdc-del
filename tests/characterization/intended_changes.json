@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "baseline_revision": "10573c6",
+  "entries": [
+    {
+      "id": "IC-001",
+      "introduced_in": 8,
+      "matrix_cases": ["nonuniform_origin"],
+      "allowed_paths": [
+        "outputs.mesh.off.mesh.bounds.min[0]",
+        "outputs.mesh.off.mesh.bounds.min[1]",
+        "outputs.mesh.off.mesh.bounds.min[2]",
+        "outputs.mesh.off.mesh.bounds.max[0]",
+        "outputs.mesh.off.mesh.bounds.max[1]",
+        "outputs.mesh.off.mesh.bounds.max[2]",
+        "outputs.mesh.off.mesh.canonical_sha256",
+        "outputs.mesh.off.sha256",
+        "outputs.mesh.off.size"
+      ],
+      "mesh_distance": "record_only",
+      "comparison": "Topology is invariant; physical bounds translate by the declared origin."
+    },
+    {
+      "id": "IC-002",
+      "introduced_in": 8,
+      "matrix_cases": [
+        "missing_input",
+        "invalid_dimension",
+        "nonfinite_scalar",
+        "missing_spacing",
+        "invalid_spacing",
+        "invalid_origin"
+      ],
+      "case_allowed_paths": {
+        "missing_input": ["stderr"],
+        "invalid_dimension": ["returncode", "stdout", "stderr"],
+        "nonfinite_scalar": ["returncode", "stdout", "stderr", "outputs.mesh.off"],
+        "missing_spacing": ["stderr"],
+        "invalid_spacing": ["returncode", "stdout", "stderr", "outputs.mesh.off"],
+        "invalid_origin": ["returncode", "stdout", "stderr", "outputs.mesh.off"]
+      },
+      "comparison": "Validation status and structured diagnostic text may change."
+    },
+    {
+      "id": "IC-003",
+      "introduced_in": 8,
+      "matrix_cases": [],
+      "allowed_paths": [],
+      "external_cells": ["writer failure unit tests"],
+      "comparison": "No partial output remains after a failed atomic write."
+    },
+    {
+      "id": "IC-004",
+      "introduced_in": 9,
+      "matrix_cases": ["invalid_numeric"],
+      "allowed_paths": ["returncode", "stdout", "stderr"],
+      "comparison": "Invalid numeric tokens are rejected with option-specific diagnostics."
+    },
+    {
+      "id": "IC-005",
+      "introduced_in": 9,
+      "matrix_cases": [
+        "saddle_zero_tie",
+        "negative_isovalue",
+        "double_dash_negative_isovalue",
+        "delaunay_negative_bbox",
+        "tilted_plane_negative"
+      ],
+      "case_allowed_paths": {
+        "saddle_zero_tie": ["returncode", "stdout", "stderr", "outputs.mesh.off"],
+        "negative_isovalue": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.saddle_float.off"
+        ],
+        "double_dash_negative_isovalue": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.saddle_float.off"
+        ],
+        "delaunay_negative_bbox": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off",
+          "outputs.delv_mesh_crop.off"
+        ],
+        "tilted_plane_negative": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.tilted_plane_float_ascii.off"
+        ]
+      },
+      "comparison": "Previously rejected positional values and negative bounds may now succeed."
+    },
+    {
+      "id": "IC-006",
+      "introduced_in": 9,
+      "matrix_cases": [
+        "help",
+        "help_short",
+        "help_long",
+        "missing_arguments",
+        "unknown_option",
+        "output_extension_mismatch"
+      ],
+      "allowed_paths": ["returncode", "stdout", "stderr"],
+      "comparison": "Generated help, usage, and extension-warning text may change."
+    },
+    {
+      "id": "IC-007",
+      "introduced_in": 9,
+      "matrix_cases": [
+        "pair_decider_no_modify",
+        "delaunay_reversed_bbox",
+        "separation_conflict"
+      ],
+      "case_allowed_paths": {
+        "pair_decider_no_modify": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off"
+        ],
+        "delaunay_reversed_bbox": ["returncode", "stdout", "stderr"],
+        "separation_conflict": ["returncode", "stdout", "stderr"]
+      },
+      "comparison": "Conflicting or reversed configurations become explicit errors."
+    },
+    {
+      "id": "IC-008",
+      "introduced_in": 5,
+      "matrix_cases": [],
+      "allowed_paths": [],
+      "external_cells": ["duplicate-site unit fixtures"],
+      "comparison": "Canonical duplicate metadata policy replaces last-index recovery."
+    },
+    {
+      "id": "IC-009",
+      "introduced_in": 8,
+      "matrix_cases": [],
+      "allowed_paths": [],
+      "external_cells": ["incomplete mapping unit fixtures"],
+      "comparison": "Incomplete topology fails without writing a mesh."
+    },
+    {
+      "id": "IC-010",
+      "introduced_in": 8,
+      "matrix_cases": [],
+      "allowed_paths": [],
+      "external_cells": ["degenerate output unit fixtures"],
+      "comparison": "Collapsed triangles add diagnostics without suppressing output."
+    },
+    {
+      "id": "IC-011",
+      "introduced_in": 8,
+      "matrix_cases": [
+        "axis_aligned_directions",
+        "rotated_direction",
+        "reflected_direction"
+      ],
+      "case_allowed_paths": {
+        "axis_aligned_directions": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off",
+          "outputs.mesh.off.mesh.bounds.min[0]",
+          "outputs.mesh.off.mesh.bounds.min[1]",
+          "outputs.mesh.off.mesh.bounds.min[2]",
+          "outputs.mesh.off.mesh.bounds.max[0]",
+          "outputs.mesh.off.mesh.bounds.max[1]",
+          "outputs.mesh.off.mesh.bounds.max[2]",
+          "outputs.mesh.off.mesh.canonical_sha256",
+          "outputs.mesh.off.sha256",
+          "outputs.mesh.off.size"
+        ],
+        "rotated_direction": ["returncode", "stdout", "stderr", "outputs.mesh.off"],
+        "reflected_direction": ["returncode", "stdout", "stderr", "outputs.mesh.off"]
+      },
+      "mesh_distance": "record_only",
+      "comparison": "Representable directions become spacing; unsupported orientation fails."
+    }
+  ]
+}

@@ -29,10 +29,41 @@ python3 scripts/run_regression.py characterize \
   --output-dir artifacts/candidate-characterization
 python3 scripts/run_regression.py compare \
   --baseline artifacts/baseline-characterization/manifest.json \
-  --candidate artifacts/candidate-characterization/manifest.json
+  --candidate artifacts/candidate-characterization/manifest.json \
+  --meshdist build-local/vdc-meshdist \
+  --require-mesh-distance \
+  --output artifacts/characterization-comparison.json
 ```
 
-The matrix exercises all parser spellings, numeric/error behavior, deterministic repeated output,
-generated float/uchar/ushort inputs, gzip decoding, mesh invariants, and debug/dump artifacts. The
-`local-data` tier described in `docs/testing.md` is intentionally separate because it depends on
-the ignored `data/` and `tool/` trees.
+The comparison automatically reads `intended_changes.json`; there is no ad hoc deviation allowlist.
+Each registration constrains the exact manifest paths it permits. The command returns nonzero for a
+matrix/fixture fingerprint mismatch, nondeterminism, an unregistered field deviation, a failed
+distance measurement, or a sampled Hausdorff distance above the calibrated `1e-12` fraction of the
+baseline bounding-box diagonal.
+Registered coordinate-space changes can explicitly make the distance record-only while retaining
+their invariant/bounds policy.
+
+The 78-cell matrix exercises every parser spelling, the nominal/lattice-tie/zero/negative/near-range
+isovalue tiers, supersampling factors 2 and 3, deterministic repeated output, float/uchar/ushort and
+gzip storage, all generated-grid tiers, mesh invariants, debug/dump artifacts, and all six preserved
+self-intersection environment toggles. The `local-data` tier described in `docs/testing.md` remains
+separate because it depends on the ignored `data/` and `tool/` trees.
+
+The environment cells use the tracked seed-23 random-integer fixture and known unresolved vertices
+111 and 163. Each control removes only `observation_target` and retains any companion toggles. The
+runner enforces `expected_observable`: vertex, vertex-list, dump-directory, and unresolved-A targets
+must leave evidence; `VDC_LOG_SELFI_WITHIN` is legacy-inert, and intersection details are
+conditionally inert for this fixture. Manifests and comparison reports use strict finite-number JSON
+(`NaN` and infinities are rejected).
+
+When the optional IJK generator is available, run a fresh differential spot check through both
+binaries. Each output is generated twice and then measured with the calibrated mesh-distance tool:
+
+```bash
+python3 scripts/run_regression.py spot-check \
+  --baseline-binary artifacts/baseline-bin/vdc-del \
+  --candidate-binary build-local/vdc-del \
+  --ijkgenscalar tool/ijkgenscalar \
+  --meshdist build-local/vdc-meshdist \
+  --output-dir artifacts/random-spot-check
+```

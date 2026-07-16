@@ -1,7 +1,8 @@
 #include "delaunay/delaunay_state.h"
 
-#include <map>
 #include <climits>
+#include <cstdint>
+#include <map>
 #include <sstream>
 #include <utility>
 
@@ -52,8 +53,21 @@ Result<SiteCanonicalization> canonicalize_sites(
     std::map<geometry::Point3, std::size_t> point_to_site;
     std::vector<SiteCandidate> canonical_candidates;
     canonical_candidates.reserve(candidates.size());
+    std::vector<std::uint8_t> source_seen(candidates.size(), 0U);
 
     for (const SiteCandidate& candidate : candidates) {
+        if (candidate.source_order >= candidates.size()) {
+            return Error{ErrorCode::InvalidArgument,
+                         "Delaunay site source order is outside the candidate range",
+                         {"source=" + std::to_string(candidate.source_order),
+                          "sites=" + std::to_string(candidates.size())}};
+        }
+        if (source_seen[candidate.source_order] != 0U) {
+            return Error{ErrorCode::InvalidArgument,
+                         "Delaunay site source orders must be unique",
+                         {"source=" + std::to_string(candidate.source_order)}};
+        }
+        source_seen[candidate.source_order] = 1U;
         if (candidate.kind == SiteKind::Dummy && candidate.isosurface_sample) {
             return Error{
                 ErrorCode::InvalidArgument,
@@ -76,24 +90,28 @@ Result<SiteCanonicalization> canonicalize_sites(
                 !same_sample(existing.isosurface_sample, candidate.isosurface_sample)) {
                 return duplicate_conflict(existing, candidate);
             }
+            // Equivalent candidates collapse to one site, but retain the
+            // frozen last-source identity used by trace and debug surfaces.
+            existing.source_order = candidate.source_order;
             continue;
         }
         if (existing_real != incoming_real) {
             ++result.stats.dummy_real_collisions;
             if (incoming_real) {
-                const std::size_t first_source = existing.source_order;
                 existing = candidate;
-                existing.source_order = first_source;
             }
+        } else {
+            existing.source_order = candidate.source_order;
         }
     }
 
     result.sites.reserve(canonical_candidates.size());
     for (std::size_t index = 0; index < canonical_candidates.size(); ++index) {
         const SiteCandidate& candidate = canonical_candidates[index];
-        result.sites.push_back(CanonicalSite{
-            VertexMetadata{VertexId{index}, candidate.kind, candidate.isosurface_sample},
-            candidate.point});
+        result.sites.push_back(
+            CanonicalSite{VertexMetadata{VertexId{candidate.source_order}, candidate.kind,
+                                         candidate.isosurface_sample},
+                          candidate.point});
     }
     result.stats.canonical_sites = result.sites.size();
     return result;

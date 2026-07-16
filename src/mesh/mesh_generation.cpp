@@ -110,13 +110,15 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
                                 const cycles::CycleTopology &topology,
                                 const cycles::CyclePositions &positions,
                                 DiagnosticSink *diagnostics,
-                                std::vector<cycles::CycleAssignment> *vertex_sources) {
+                                std::vector<cycles::CycleAssignment> *vertex_sources,
+                                MeshInputValidation validation) {
     try {
+        const bool validate_inputs = validation == MeshInputValidation::Validate;
         Mesh mesh;
-        mesh.vertices.reserve(positions.by_cycle.size());
+        mesh.vertices.reserve(positions.size());
         if (vertex_sources != nullptr) {
             vertex_sources->clear();
-            vertex_sources->reserve(positions.by_cycle.size());
+            vertex_sources->reserve(positions.size());
         }
 
         // Production Delaunay IDs are dense. Keep an overflow map so this
@@ -126,6 +128,7 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
         OwnerMeshRangeMap sparse_mesh_ranges;
         std::size_t emitted_owner_count = 0;
         std::size_t expected_assignment_count = 0;
+        std::size_t ordered_position_index = 0;
 
         // Preserve the legacy vertex order: CGAL finite-vertex iteration followed
         // by the dense owner-local cycle order.
@@ -172,30 +175,42 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
 
             for (std::size_t cycle_index = 0; cycle_index < owner_cycles->size(); ++cycle_index) {
                 const cycles::Cycle &cycle = (*owner_cycles)[cycle_index];
-                if (cycle.owner != owner || !cycle.id.valid() || cycle.id.value != cycle_index ||
-                    cycle.facets.empty()) {
-                    return incomplete_mesh_error("Cycle topology is not dense and owner-local",
-                                                 {"owner=" + std::to_string(owner.value),
-                                                  "cycle=" + std::to_string(cycle_index)});
-                }
-                for (const cycles::FacetKey facet : cycle.facets) {
-                    if (!facet.cell.valid() || facet.facet_index >= 4U) {
-                        return incomplete_mesh_error(
-                            "Cycle topology contains an invalid facet",
-                            {assignment_context(cycles::CycleAssignment{owner, cycle.id})});
+                if (validate_inputs) {
+                    if (cycle.owner != owner || !cycle.id.valid() ||
+                        cycle.id.value != cycle_index || cycle.facets.empty()) {
+                        return incomplete_mesh_error("Cycle topology is not dense and owner-local",
+                                                     {"owner=" + std::to_string(owner.value),
+                                                      "cycle=" + std::to_string(cycle_index)});
                     }
-                    if (expected_assignment_count == std::numeric_limits<std::size_t>::max()) {
-                        return incomplete_mesh_error("Cycle assignment count overflows size_t");
+                    for (const cycles::FacetKey facet : cycle.facets) {
+                        if (!facet.cell.valid() || facet.facet_index >= 4U) {
+                            return incomplete_mesh_error(
+                                "Cycle topology contains an invalid facet",
+                                {assignment_context(cycles::CycleAssignment{owner, cycle.id})});
+                        }
+                        if (expected_assignment_count == std::numeric_limits<std::size_t>::max()) {
+                            return incomplete_mesh_error("Cycle assignment count overflows size_t");
+                        }
+                        ++expected_assignment_count;
                     }
-                    ++expected_assignment_count;
                 }
 
                 const cycles::CycleAssignment assignment{owner, cycle.id};
-                const Point3d *position = positions.find(assignment);
+                const Point3d *position = nullptr;
+                if (!validate_inputs && ordered_position_index < positions.entries().size()) {
+                    const cycles::CyclePosition &ordered =
+                        positions.entries()[ordered_position_index];
+                    if (ordered.assignment == assignment) {
+                        position = &ordered.position;
+                    }
+                } else if (validate_inputs) {
+                    position = positions.find(assignment);
+                }
                 if (position == nullptr) {
                     return incomplete_mesh_error("A cycle has no isovertex position",
                                                  {assignment_context(assignment)});
                 }
+                ++ordered_position_index;
                 if (!finite(*position)) {
                     return incomplete_mesh_error("A cycle position contains a nonfinite coordinate",
                                                  {assignment_context(assignment)});
@@ -225,10 +240,10 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
                 {"topology_owners=" + std::to_string(topology.cycles_by_vertex.size()),
                  "emitted_owners=" + std::to_string(emitted_owner_count)});
         }
-        if (positions.by_cycle.size() != mesh.vertices.size()) {
+        if (positions.size() != mesh.vertices.size()) {
             return incomplete_mesh_error(
                 "Cycle positions and emitted mesh vertices have different counts",
-                {"positions=" + std::to_string(positions.by_cycle.size()),
+                {"positions=" + std::to_string(positions.size()),
                  "emitted_vertices=" + std::to_string(mesh.vertices.size())});
         }
         if (mesh.vertices.size() > std::numeric_limits<std::size_t>::max() / 2U) {
@@ -248,9 +263,10 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
                 ++marked_facet_count;
 
                 const Cell_handle neighbor = cell->neighbor(facet_index);
-                if (cell->info().metadata.sign != delaunay::CellSign::Positive ||
-                    triangulation.is_infinite(neighbor) ||
-                    neighbor->info().metadata.sign != delaunay::CellSign::Negative) {
+                if (validate_inputs &&
+                    (cell->info().metadata.sign != delaunay::CellSign::Positive ||
+                     triangulation.is_infinite(neighbor) ||
+                     neighbor->info().metadata.sign != delaunay::CellSign::Negative)) {
                     return incomplete_mesh_error(
                         "A marked facet is not oriented from a positive cell to a negative cell",
                         {"cell=" + std::to_string(cell->info().metadata.id.value),
@@ -272,7 +288,33 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
                     const cycles::VertexId owner = owner_handle->info().metadata.id;
                     const cycles::FacetVertexKey key{facet,
                                                      facet_vertex_slot(facet_index, local_vertex)};
-                    const cycles::CycleAssignment *assignment = topology.assignment(key);
+
+                    const OwnerMeshRange *owner_range = nullptr;
+                    if (owner.value < dense_mesh_ranges.size()) {
+                        const OwnerMeshRange &dense_range = dense_mesh_ranges[owner.value];
+                        if (dense_range.cycles != nullptr) {
+                            owner_range = &dense_range;
+                        }
+                    } else {
+                        const auto sparse_range = sparse_mesh_ranges.find(owner);
+                        if (sparse_range != sparse_mesh_ranges.end()) {
+                            owner_range = &sparse_range->second;
+                        }
+                    }
+
+                    // In validated topology a sole owner-local cycle necessarily
+                    // owns every marked facet incident on that owner. This common
+                    // path avoids a facet-assignment hash lookup while preserving
+                    // explicit assignment checks at the public validation boundary.
+                    cycles::CycleAssignment sole_cycle_assignment;
+                    const cycles::CycleAssignment *assignment = nullptr;
+                    if (!validate_inputs && owner_range != nullptr &&
+                        owner_range->cycle_count == 1U) {
+                        sole_cycle_assignment = {owner, cycles::CycleId{0}};
+                        assignment = &sole_cycle_assignment;
+                    } else {
+                        assignment = topology.assignment(key);
+                    }
                     if (assignment == nullptr) {
                         return incomplete_mesh_error(
                             "A marked facet vertex has no cycle assignment",
@@ -293,18 +335,6 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
                     // cycles were already proved dense while emitting their
                     // contiguous mesh ranges, so the local cycle ID gives the
                     // mesh index without another assignment hash table.
-                    const OwnerMeshRange *owner_range = nullptr;
-                    if (owner.value < dense_mesh_ranges.size()) {
-                        const OwnerMeshRange &dense_range = dense_mesh_ranges[owner.value];
-                        if (dense_range.cycles != nullptr) {
-                            owner_range = &dense_range;
-                        }
-                    } else {
-                        const auto sparse_range = sparse_mesh_ranges.find(owner);
-                        if (sparse_range != sparse_mesh_ranges.end()) {
-                            owner_range = &sparse_range->second;
-                        }
-                    }
                     if (owner_range == nullptr || !assignment->cycle.valid() ||
                         assignment->cycle.value >= owner_range->cycle_count ||
                         owner_range->cycles == nullptr) {
@@ -312,14 +342,16 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
                             "A marked facet assignment references a missing cycle",
                             {facet_context(facet), assignment_context(*assignment)});
                     }
-                    const cycles::Cycle &assigned_cycle =
-                        (*owner_range->cycles)[assignment->cycle.value];
-                    if (std::find(assigned_cycle.facets.begin(), assigned_cycle.facets.end(),
-                                  facet) == assigned_cycle.facets.end()) {
-                        return incomplete_mesh_error(
-                            "A marked facet assignment references a cycle that does not contain "
-                            "the facet",
-                            {facet_context(facet), assignment_context(*assignment)});
+                    if (validate_inputs) {
+                        const cycles::Cycle &assigned_cycle =
+                            (*owner_range->cycles)[assignment->cycle.value];
+                        if (std::find(assigned_cycle.facets.begin(), assigned_cycle.facets.end(),
+                                      facet) == assigned_cycle.facets.end()) {
+                            return incomplete_mesh_error(
+                                "A marked facet assignment references a cycle that does not "
+                                "contain the facet",
+                                {facet_context(facet), assignment_context(*assignment)});
+                        }
                     }
                     const MeshIndex mesh_index = owner_range->first + assignment->cycle.value;
                     if (!valid_mesh_index(mesh_index, mesh.vertices.size())) {
@@ -364,7 +396,7 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
                 {"marked_facets=" + std::to_string(marked_facet_count),
                  "triangles=" + std::to_string(mesh.triangles.size())});
         }
-        if (topology.facet_assignments.size() != expected_assignment_count) {
+        if (validate_inputs && topology.facet_assignments.size() != expected_assignment_count) {
             return incomplete_mesh_error(
                 "Cycle facets and facet assignments have different counts",
                 {"cycle_facets=" + std::to_string(expected_assignment_count),
@@ -386,7 +418,8 @@ Result<Mesh> build_surface_mesh(const Delaunay &triangulation,
     }
 }
 
-Result<Mesh> convert_mesh_to_physical_coordinates(Mesh mesh, const GridTransform &transform) {
+Result<Mesh> convert_mesh_to_physical_coordinates(Mesh mesh, const GridTransform &transform,
+                                                  MeshInputValidation validation) {
     try {
         for (std::size_t axis = 0; axis < transform.origin.size(); ++axis) {
             if (!std::isfinite(transform.origin[axis])) {
@@ -401,19 +434,23 @@ Result<Mesh> convert_mesh_to_physical_coordinates(Mesh mesh, const GridTransform
             }
         }
 
-        for (std::size_t triangle = 0; triangle < mesh.triangles.size(); ++triangle) {
-            const auto &indices = mesh.triangles[triangle];
-            if (!has_distinct_indices(indices)) {
-                return incomplete_mesh_error("Mesh triangle references a duplicate vertex index",
-                                             {"triangle=" + std::to_string(triangle)});
-            }
-            for (std::size_t corner = 0; corner < indices.size(); ++corner) {
-                if (!valid_mesh_index(indices[corner], mesh.vertices.size())) {
+        if (validation == MeshInputValidation::Validate) {
+            for (std::size_t triangle = 0; triangle < mesh.triangles.size(); ++triangle) {
+                const auto &indices = mesh.triangles[triangle];
+                if (!has_distinct_indices(indices)) {
                     return incomplete_mesh_error(
-                        "Mesh triangle index is out of bounds",
-                        {"triangle=" + std::to_string(triangle), "corner=" + std::to_string(corner),
-                         "index=" + std::to_string(indices[corner]),
-                         "vertices=" + std::to_string(mesh.vertices.size())});
+                        "Mesh triangle references a duplicate vertex index",
+                        {"triangle=" + std::to_string(triangle)});
+                }
+                for (std::size_t corner = 0; corner < indices.size(); ++corner) {
+                    if (!valid_mesh_index(indices[corner], mesh.vertices.size())) {
+                        return incomplete_mesh_error(
+                            "Mesh triangle index is out of bounds",
+                            {"triangle=" + std::to_string(triangle),
+                             "corner=" + std::to_string(corner),
+                             "index=" + std::to_string(indices[corner]),
+                             "vertices=" + std::to_string(mesh.vertices.size())});
+                    }
                 }
             }
         }

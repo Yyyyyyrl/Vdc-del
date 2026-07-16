@@ -134,8 +134,8 @@ struct TetraMeshFixture {
                                                    cycle_assignment);
 
                 const double seed = static_cast<double>(owner.value * 10U + cycle_id.value);
-                positions.by_cycle.emplace(cycle_assignment,
-                                           Point3d{seed + 0.125, seed + 0.25, seed + 0.5});
+                REQUIRE(positions.insert(cycle_assignment,
+                                         Point3d{seed + 0.125, seed + 0.25, seed + 0.5}));
             }
         }
     }
@@ -271,7 +271,7 @@ TEST_CASE("surface mesh rejects incomplete owner cycle and position mappings") {
         TetraMeshFixture fixture;
         fixture.configure({0});
         const int local = fixture.facet_locals(0)[0];
-        fixture.positions.by_cycle.erase(fixture.assignment(0, local));
+        REQUIRE(fixture.positions.erase(fixture.assignment(0, local)));
 
         const auto result = vdc::mesh::build_surface_mesh(fixture.triangulation, fixture.topology,
                                                           fixture.positions);
@@ -282,8 +282,8 @@ TEST_CASE("surface mesh rejects incomplete owner cycle and position mappings") {
     SECTION("extra position is rejected") {
         TetraMeshFixture fixture;
         fixture.configure({0});
-        fixture.positions.by_cycle.emplace(CycleAssignment{VertexId{999}, CycleId{0}},
-                                           Point3d{1.0, 2.0, 3.0});
+        REQUIRE(fixture.positions.insert(CycleAssignment{VertexId{999}, CycleId{0}},
+                                         Point3d{1.0, 2.0, 3.0}));
 
         const auto result = vdc::mesh::build_surface_mesh(fixture.triangulation, fixture.topology,
                                                           fixture.positions);
@@ -313,8 +313,7 @@ TEST_CASE("surface mesh rejects incomplete owner cycle and position mappings") {
         auto &cycles = fixture.topology.cycles_by_vertex.at(owner);
         const CycleId extra_id{cycles.size()};
         cycles.push_back(Cycle{extra_id, owner, {fixture.facet(1)}, CycleClosure::Closed});
-        fixture.positions.by_cycle.emplace(CycleAssignment{owner, extra_id},
-                                           Point3d{1.0, 2.0, 3.0});
+        REQUIRE(fixture.positions.insert(CycleAssignment{owner, extra_id}, Point3d{1.0, 2.0, 3.0}));
 
         const auto result = vdc::mesh::build_surface_mesh(fixture.triangulation, fixture.topology,
                                                           fixture.positions);
@@ -362,7 +361,7 @@ TEST_CASE("surface mesh rejects repeated triangle indices") {
     aliased->info().metadata.id = first.owner;
     aliased->info().active = false;
     fixture.topology.cycles_by_vertex.erase(aliased_original.owner);
-    fixture.positions.by_cycle.erase(aliased_original);
+    REQUIRE(fixture.positions.erase(aliased_original));
     fixture.topology.facet_assignments.at(fixture.facet_vertex(0, locals[1])) = first;
 
     const auto result =

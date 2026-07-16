@@ -276,7 +276,13 @@ Point adjust_outside_bound_points(const Point &p, const vdc::ScalarGrid &grid, c
 // Returns the centroid of edge/isovalue intersections (fallback: cube center).
 // Note: The Delaunay site can still be chosen independently (e.g., cube center
 // vs iso-crossing) via higher-level options such as `-position_delv_on_isov`.
-Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int k, float isovalue) {
+Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int k, float isovalue,
+                                 IsoCrossingAverage average) {
+    if (i < 0 || j < 0 || k < 0 || i + 1 >= grid_sample_count(grid, 0) ||
+        j + 1 >= grid_sample_count(grid, 1) || k + 1 >= grid_sample_count(grid, 2)) {
+        throw std::out_of_range("Iso-crossing cube index is outside the grid cell range");
+    }
+
     static const int cubeVertices[8][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
                                            {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
     static const int cubeEdges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
@@ -304,8 +310,10 @@ Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int 
                                                static_cast<std::size_t>(k + cubeVertices[v][2]));
     }
 
-    std::vector<Point> intersectionPoints;
-    intersectionPoints.reserve(12);
+    double sum_x = 0.0;
+    double sum_y = 0.0;
+    double sum_z = 0.0;
+    std::size_t intersection_count = 0;
     for (const auto &edge : cubeEdges) {
         const int idx1 = edge[0];
         const int idx2 = edge[1];
@@ -315,20 +323,22 @@ Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int 
         const float val2 = scalarValues[second_index];
 
         if ((val1 < isovalue && val2 >= isovalue) || (val1 >= isovalue && val2 < isovalue)) {
-            intersectionPoints.push_back(interpolate(vertices[first_index], vertices[second_index],
-                                                     val1, val2, isovalue, grid));
+            const Point intersection = interpolate(vertices[first_index], vertices[second_index],
+                                                   val1, val2, isovalue, grid);
+            sum_x += intersection.x();
+            sum_y += intersection.y();
+            sum_z += intersection.z();
+            ++intersection_count;
         }
     }
 
-    if (!intersectionPoints.empty()) {
-        double cx = 0.0, cy = 0.0, cz = 0.0;
-        for (const auto &pt : intersectionPoints) {
-            cx += pt.x();
-            cy += pt.y();
-            cz += pt.z();
+    if (intersection_count != 0U) {
+        if (average == IsoCrossingAverage::DivideByCount) {
+            const float count = static_cast<float>(intersection_count);
+            return Point(sum_x / count, sum_y / count, sum_z / count);
         }
-        const double inv = 1.0 / static_cast<double>(intersectionPoints.size());
-        return Point(cx * inv, cy * inv, cz * inv);
+        const double reciprocal = 1.0 / static_cast<double>(intersection_count);
+        return Point(sum_x * reciprocal, sum_y * reciprocal, sum_z * reciprocal);
     }
 
     return Point(base_x + 0.5f * dx, base_y + 0.5f * dy, base_z + 0.5f * dz);
@@ -345,9 +355,13 @@ void find_active_cubes(const vdc::ScalarGrid &grid, float isovalue, std::vector<
     const float min_y = 0.0F;
     const float min_z = 0.0F;
     cubes.clear();
-    for (int i = 0; i < nx - 1; ++i) {
+    // ScalarGrid stores x as the contiguous axis. Scan in storage order, then
+    // restore the legacy x/y/z cube order before returning; Delaunay insertion
+    // order remains byte-for-byte compatible without striding through the
+    // entire volume for every neighboring sample.
+    for (int k = 0; k < nz - 1; ++k) {
         for (int j = 0; j < ny - 1; ++j) {
-            for (int k = 0; k < nz - 1; ++k) {
+            for (int i = 0; i < nx - 1; ++i) {
                 if (is_cube_active(grid, i, j, k, isovalue)) {
                     const Point repVertex(static_cast<float>(i) * dx + min_x,
                                           static_cast<float>(j) * dy + min_y,
@@ -362,6 +376,15 @@ void find_active_cubes(const vdc::ScalarGrid &grid, float isovalue, std::vector<
             }
         }
     }
+    std::sort(cubes.begin(), cubes.end(), [](const Cube &first, const Cube &second) {
+        if (first.indices[0] != second.indices[0]) {
+            return first.indices[0] < second.indices[0];
+        }
+        if (first.indices[1] != second.indices[1]) {
+            return first.indices[1] < second.indices[1];
+        }
+        return first.indices[2] < second.indices[2];
+    });
 }
 
 bool is_point_inside_grid(const Point &p, const vdc::ScalarGrid &grid) {

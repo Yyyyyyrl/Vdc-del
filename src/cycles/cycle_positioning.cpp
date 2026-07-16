@@ -114,15 +114,6 @@ validate_positioning_inputs(const Delaunay &dt, const std::vector<Cell_handle> &
                 "An active owner is missing cycles in the explicit topology",
                 {"owner=" + std::to_string(owner_id.value)});
         }
-        const auto &legacy_cycles = owner->info().facet_cycles;
-        if (legacy_cycles.size() != cycles->size()) {
-            return cycle_resolution_error(
-                "Legacy and explicit topology have different cycle counts",
-                {"owner=" + std::to_string(owner_id.value),
-                 "topology_cycles=" + std::to_string(cycles->size()),
-                 "legacy_cycles=" + std::to_string(legacy_cycles.size())});
-        }
-
         std::size_t owner_facet_count = 0;
         for (const vdc::cycles::Cycle &cycle : *cycles) {
             owner_facet_count += cycle.facets.size();
@@ -142,29 +133,15 @@ validate_positioning_inputs(const Delaunay &dt, const std::vector<Cell_handle> &
                      "cycle=" + std::to_string(cycle_index)});
             }
 
-            const auto &legacy_cycle = legacy_cycles[cycle_index];
-            if (legacy_cycle.size() != cycle.facets.size()) {
-                return cycle_resolution_error(
-                    "Legacy and explicit cycles have different facet counts",
-                    {"owner=" + std::to_string(owner_id.value),
-                     "cycle=" + std::to_string(cycle_index),
-                     "topology_facets=" + std::to_string(cycle.facets.size()),
-                     "legacy_facets=" + std::to_string(legacy_cycle.size())});
-            }
-
             for (std::size_t facet_offset = 0; facet_offset < cycle.facets.size(); ++facet_offset) {
                 const FacetKey facet = cycle.facets[facet_offset];
-                const auto &[legacy_cell, legacy_facet] = legacy_cycle[facet_offset];
-                if (!facet.cell.valid() || facet.facet_index >= 4U ||
-                    legacy_cell != facet.cell.legacy_value() ||
-                    legacy_facet != static_cast<int>(facet.facet_index)) {
-                    return cycle_resolution_error(
-                        "Legacy cycle order does not exactly match explicit topology",
-                        {"owner=" + std::to_string(owner_id.value),
-                         "cycle=" + std::to_string(cycle_index),
-                         "facet_offset=" + std::to_string(facet_offset),
-                         "facet_cell=" + std::to_string(facet.cell.value),
-                         "facet=" + std::to_string(facet.facet_index)});
+                if (!facet.cell.valid() || facet.facet_index >= 4U) {
+                    return cycle_resolution_error("Explicit cycle contains an invalid facet key",
+                                                  {"owner=" + std::to_string(owner_id.value),
+                                                   "cycle=" + std::to_string(cycle_index),
+                                                   "facet_offset=" + std::to_string(facet_offset),
+                                                   "facet_cell=" + std::to_string(facet.cell.value),
+                                                   "facet=" + std::to_string(facet.facet_index)});
                 }
                 if (std::find(owner_facets.begin(), owner_facets.end(), facet) !=
                     owner_facets.end()) {
@@ -235,6 +212,7 @@ collect_and_validate_cycle_positions(const Delaunay &dt, const vdc::cycles::Cycl
                                      const char *stage) {
     using vdc::cycles::CycleAssignment;
     using vdc::cycles::CycleId;
+    using vdc::cycles::CyclePosition;
     using vdc::cycles::CyclePositions;
     std::size_t expected_position_count = 0;
     for (const auto &[owner, cycles] : topology.cycles_by_vertex) {
@@ -242,26 +220,27 @@ collect_and_validate_cycle_positions(const Delaunay &dt, const vdc::cycles::Cycl
         expected_position_count += cycles.size();
     }
 
-    CyclePositions positions;
-    positions.by_cycle.reserve(expected_position_count);
+    CyclePositions::Entries entries;
+    entries.reserve(expected_position_count);
     for (auto owner = dt.finite_vertices_begin(); owner != dt.finite_vertices_end(); ++owner) {
         if (!owner->info().active || owner->info().is_dummy()) {
             continue;
         }
         const auto owner_id = owner->info().metadata.id;
         const auto *cycles = topology.cycles(owner_id);
-        const auto &legacy_positions = owner->info().cycle_isovertices;
-        if (cycles == nullptr || legacy_positions.size() != cycles->size()) {
+        const auto &owner_positions = owner->info().cycle_isovertices;
+        if (cycles == nullptr || owner_positions.size() != cycles->size()) {
             return cycle_resolution_error(
-                "Legacy position count does not match explicit topology",
+                "Cycle position count does not match explicit topology",
                 {std::string("stage=") + stage, "owner=" + std::to_string(owner_id.value),
                  "topology_cycles=" + std::to_string(cycles == nullptr ? 0U : cycles->size()),
-                 "legacy_positions=" + std::to_string(legacy_positions.size())});
+                 "positions=" + std::to_string(owner_positions.size())});
         }
 
         for (std::size_t index = 0; index < cycles->size(); ++index) {
-            const Point &legacy = legacy_positions[index];
-            const vdc::Point3d position{legacy.x(), legacy.y(), legacy.z()};
+            const Point &stored_position = owner_positions[index];
+            const vdc::Point3d position{stored_position.x(), stored_position.y(),
+                                        stored_position.z()};
             if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
                 !std::isfinite(position.z)) {
                 return cycle_resolution_error("Cycle positioning produced a nonfinite position",
@@ -271,27 +250,23 @@ collect_and_validate_cycle_positions(const Delaunay &dt, const vdc::cycles::Cycl
             }
 
             const CycleAssignment assignment{owner_id, CycleId(index)};
-            if (!positions.by_cycle.emplace(assignment, position).second) {
-                return cycle_resolution_error(
-                    "Cycle positioning produced a duplicate owner/cycle position",
-                    {std::string("stage=") + stage, "owner=" + std::to_string(owner_id.value),
-                     "cycle=" + std::to_string(index)});
-            }
+            entries.push_back(CyclePosition{assignment, position});
         }
     }
 
-    if (positions.by_cycle.size() != expected_position_count) {
+    if (entries.size() != expected_position_count) {
         return cycle_resolution_error("Cycle positioning produced missing or extra cycle positions",
                                       {std::string("stage=") + stage,
                                        "expected=" + std::to_string(expected_position_count),
-                                       "actual=" + std::to_string(positions.by_cycle.size())});
+                                       "actual=" + std::to_string(entries.size())});
     }
 
-    return positions;
+    return CyclePositions::from_unique_entries(std::move(entries));
 }
 
 [[nodiscard]] vdc::cycles::CycleResolutionResult make_resolution_result(
     const Delaunay &dt, const std::vector<Cell_handle> &cell_by_index,
+    const vdc::cycles::CycleTopology &topology,
     const std::vector<Vertex_handle> &multi_cycle_vertices, vdc::cycles::CyclePositions positions,
     const IsovertexComputationStats &statistics, const std::size_t stabilization_passes,
     const bool geometric_resolution_attempted) {
@@ -329,21 +304,21 @@ collect_and_validate_cycle_positions(const Delaunay &dt, const vdc::cycles::Cycl
     }
 
     for (Vertex_handle owner : validation_owners) {
-        const auto &legacy_positions = owner->info().cycle_isovertices;
-        if (!vdc::cycles::check_self_intersection(owner, legacy_positions, dt, cell_by_index,
-                                                  false)) {
+        const auto &owner_positions = owner->info().cycle_isovertices;
+        if (!vdc::cycles::check_self_intersection(owner, owner_positions, dt, topology,
+                                                  cell_by_index, false)) {
             continue;
         }
 
-        const int remaining_pairs =
-            vdc::cycles::count_self_intersection_pairs(owner, legacy_positions, dt, cell_by_index);
+        const int remaining_pairs = vdc::cycles::count_self_intersection_pairs(
+            owner, owner_positions, dt, topology, cell_by_index);
         std::vector<std::string> context{"vertex=" +
                                              std::to_string(owner->info().metadata.id.value),
-                                         "cycle_count=" + std::to_string(legacy_positions.size()),
+                                         "cycle_count=" + std::to_string(owner_positions.size()),
                                          "passes=" + std::to_string(stabilization_passes),
                                          "remaining_pairs=" + std::to_string(remaining_pairs)};
         if (const auto witness = vdc::cycles::find_self_intersection_witness(
-                owner, legacy_positions, dt, cell_by_index)) {
+                owner, owner_positions, dt, topology, cell_by_index)) {
             context.push_back("witness=cycle(" + std::to_string(witness->cycle0) + "," +
                               std::to_string(witness->cycle1) + ") tri(" +
                               std::to_string(witness->tri0) + "," + std::to_string(witness->tri1) +
@@ -383,13 +358,15 @@ collect_and_validate_cycle_positions(const Delaunay &dt, const vdc::cycles::Cycl
 
 Point compute_centroid_of_voronoi_edge_and_isosurface(
     const Delaunay &dt, const vdc::ScalarGrid &, float isovalue, Vertex_handle,
-    const std::vector<std::pair<int, int>> &cycle_facets,
+    const std::vector<vdc::cycles::FacetKey> &cycle_facets,
     const std::vector<Cell_handle> &cell_by_index) {
 
     double cx = 0, cy = 0, cz = 0;
     int numI = 0;
 
-    for (const auto &[cell_idx, facet_idx] : cycle_facets) {
+    for (const vdc::cycles::FacetKey facet : cycle_facets) {
+        const int cell_idx = facet.cell.legacy_value();
+        const int facet_idx = static_cast<int>(facet.facet_index);
         if (facet_idx < 0 || facet_idx >= 4) {
             throw std::runtime_error("Invalid facet index in cycle facets.");
         }
@@ -493,8 +470,8 @@ static void set_phase_position(PhasePosition &phase, const Point &position) {
 // ============================================================================
 
 static std::vector<Vertex_handle> initialize_cycle_isovertices(
-    Delaunay &dt, const vdc::ScalarGrid &grid, float isovalue,
-    const std::vector<Cell_handle> &cell_by_index, IsovertexComputationStats &stats,
+    Delaunay &dt, const vdc::cycles::CycleTopology &topology, const vdc::ScalarGrid &grid,
+    float isovalue, const std::vector<Cell_handle> &cell_by_index, IsovertexComputationStats &stats,
     bool position_multi_isov_on_delv, bool move_cap, bool move_cap_strict, int sep_split,
     int supersample_r, double site_sep_dist, const StrictTetPreservationContext &strict_context,
     CycleResolutionObserver *observer, vdc::DiagnosticSink *debug_sink) {
@@ -509,18 +486,18 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
         if (vit->info().is_dummy())
             continue;
 
-        auto &cycles = vit->info().facet_cycles;
+        const auto *cycles = topology.cycles(vit->info().metadata.id);
         auto &isovertices = vit->info().cycle_isovertices;
 
         // Skip vertices with no cycles (shouldn't happen for active vertices).
-        if (cycles.empty())
+        if (cycles == nullptr || cycles->empty())
             continue;
 
-        isovertices.resize(cycles.size());
+        isovertices.resize(cycles->size());
 
         Point cube_center = vit->point();
 
-        if (cycles.size() == 1) {
+        if (cycles->size() == 1) {
             // ----------------------------------------------------------------
             // Single cycle vertex: position isovertex at the isosurface sample
             // ----------------------------------------------------------------
@@ -531,7 +508,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
             } else {
                 // Fallback: compute centroid of Voronoi-edge/isovalue intersections for this cycle.
                 isovertices[0] = compute_centroid_of_voronoi_edge_and_isosurface(
-                    dt, grid, isovalue, vit, cycles[0], cell_by_index);
+                    dt, grid, isovalue, vit, (*cycles)[0].facets, cell_by_index);
             }
             stats.single_cycle_count++;
         } else {
@@ -545,14 +522,14 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
             //   2. Projecting from the Delaunay site along that direction onto a sphere
             // This matches the directional model used by -use_sep_dir.
             if (position_multi_isov_on_delv) {
-                for (size_t c = 0; c < cycles.size(); ++c) {
+                for (size_t c = 0; c < cycles->size(); ++c) {
                     isovertices[c] = cube_center;
                     if (observer != nullptr) {
                         PositioningPlan record{};
                         record.vertex = vit->info().metadata.id.legacy_value();
                         record.cycle = static_cast<int>(c);
-                        record.cycle_count = static_cast<int>(cycles.size());
-                        record.facet_count = static_cast<int>(cycles[c].size());
+                        record.cycle_count = static_cast<int>(cycles->size());
+                        record.facet_count = static_cast<int>((*cycles)[c].facets.size());
                         record.simplified_facet_count = record.facet_count;
                         record.placement = Placement::FORCED_SITE;
                         set_phase_position(record.site, cube_center);
@@ -572,11 +549,12 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                                         legacy_grid_physical_spacing(grid, 2)})
                         : compute_sphere_radius(vit, dt, grid, sep_split, supersample_r);
                 const bool trace_cap =
-                    vdc::debug::trace_selfi_enabled(vit->info().metadata.id.legacy_value());
-                if (trace_cap) {
+                    observer != nullptr &&
+                    observer->traces_vertex(vit->info().metadata.id.legacy_value());
+                if (observer != nullptr) {
                     // For traced multi-cycle vertices, always dump cycle metadata even when
                     // this vertex has no local Stage-2 self-intersection.
-                    vdc::debug::maybe_dump_selfi_cycle_metadata(dt, vit, cell_by_index);
+                    observer->record_selfi_cycle_metadata(dt, topology, vit, cell_by_index);
                 }
                 struct InitialCycleDirPlan {
                     bool has_foldover_edge = false;
@@ -605,33 +583,34 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     bool orientation_gate_moved_to_site = false;
                 };
 
-                std::vector<InitialCycleDirPlan> plans(cycles.size());
+                std::vector<InitialCycleDirPlan> plans(cycles->size());
                 auto project_from_center_vec = [&cube_center](const Vector3 &dir,
                                                               double r) -> Point {
                     return Point(cube_center.x() + r * dir.x(), cube_center.y() + r * dir.y(),
                                  cube_center.z() + r * dir.z());
                 };
 
-                for (size_t c = 0; c < cycles.size(); ++c) {
+                for (size_t c = 0; c < cycles->size(); ++c) {
                     InitialCycleDirPlan &plan = plans[c];
                     plan.projected = cube_center;
-                    plan.simplified_facet_count = static_cast<int>(cycles[c].size());
+                    plan.simplified_facet_count = static_cast<int>((*cycles)[c].facets.size());
 
                     int fold_candidates = 0;
                     plan.foldover = detect_cycle_crossover_edge_direction(
-                        vit, cycles[c], cell_by_index, dt, &fold_candidates);
+                        vit, (*cycles)[c].facets, cell_by_index, dt, &fold_candidates);
                     plan.foldover_candidates_ge4 = fold_candidates;
                     plan.has_foldover_edge = plan.foldover.found;
 
                     // Requested logic (2-cycle case): if this cycle has a 4-facet shared edge,
                     // skip sep-dir computation for that cycle and handle placement after both
                     // cycles are classified.
-                    plan.skip_sep_dir_for_foldover = (cycles.size() == 2 && plan.has_foldover_edge);
+                    plan.skip_sep_dir_for_foldover =
+                        (cycles->size() == 2 && plan.has_foldover_edge);
                     if (!plan.skip_sep_dir_for_foldover) {
                         plan.sep_dir_attempted = true;
                         plan.has_sep_dir = compute_cycle_separating_direction(
-                            vit, cycles[c], cell_by_index, dt, static_cast<int>(c), plan.sep_dir,
-                            "", debug_sink);
+                            topology, vit, (*cycles)[c].facets, cell_by_index, dt,
+                            static_cast<int>(c), plan.sep_dir, "", debug_sink, observer);
                         plan.sep_dir_found_original = plan.has_sep_dir;
                         std::copy(std::begin(plan.sep_dir), std::end(plan.sep_dir),
                                   std::begin(plan.sep_dir_original));
@@ -641,8 +620,8 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                 // Only run simplify pass when more than one cycle fails sep-dir, and only
                 // on those failed cycles.
                 std::vector<size_t> sep_dir_failed_cycles;
-                sep_dir_failed_cycles.reserve(cycles.size());
-                for (size_t c = 0; c < cycles.size(); ++c) {
+                sep_dir_failed_cycles.reserve(cycles->size());
+                for (size_t c = 0; c < cycles->size(); ++c) {
                     const InitialCycleDirPlan &plan = plans[c];
                     if (plan.sep_dir_attempted && !plan.has_sep_dir) {
                         sep_dir_failed_cycles.push_back(c);
@@ -652,13 +631,14 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     for (size_t c : sep_dir_failed_cycles) {
                         InitialCycleDirPlan &plan = plans[c];
                         plan.simplify_attempted = true;
-                        const auto simplified = simplify_cycle_facets(
-                            vit, cycles[c], cell_by_index, dt, static_cast<int>(c), debug_sink);
+                        const auto simplified =
+                            simplify_cycle_facets(topology, vit, (*cycles)[c].facets, cell_by_index,
+                                                  dt, static_cast<int>(c), debug_sink, observer);
                         plan.simplified_facet_count = static_cast<int>(simplified.size());
-                        if (simplified.size() < cycles[c].size()) {
+                        if (simplified.size() < (*cycles)[c].facets.size()) {
                             plan.has_sep_dir = compute_cycle_separating_direction(
-                                vit, simplified, cell_by_index, dt, static_cast<int>(c),
-                                plan.sep_dir, "_final", debug_sink);
+                                topology, vit, simplified, cell_by_index, dt, static_cast<int>(c),
+                                plan.sep_dir, "_final", debug_sink, observer);
                             plan.sep_dir_found_simplified = plan.has_sep_dir;
                             std::copy(std::begin(plan.sep_dir), std::end(plan.sep_dir),
                                       std::begin(plan.sep_dir_simplified));
@@ -666,7 +646,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     }
                 }
 
-                for (size_t c = 0; c < cycles.size(); ++c) {
+                for (size_t c = 0; c < cycles->size(); ++c) {
                     InitialCycleDirPlan &plan = plans[c];
                     if (move_cap) {
                         const bool run_relax_cap = !move_cap_strict;
@@ -679,8 +659,8 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                                 (run_strict_directional_cap ? &move_dir : nullptr);
                             const CycleMoveCapBound cap =
                                 compute_cycle_maxdist_to_opposite_face_planes(
-                                    dt, cell_by_index, vit, static_cast<int>(c), strict_context,
-                                    move_dir_ptr, debug_sink);
+                                    dt, topology, cell_by_index, vit, static_cast<int>(c),
+                                    strict_context, move_dir_ptr, debug_sink, observer);
                             plan.maxdist = cap.maxdist;
                             plan.acute_dihedral_constraints = cap.acute_dihedral_constraints;
                             plan.strict_preserve_hits = cap.strict_preserve_hits;
@@ -717,7 +697,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     }
                 }
 
-                if (cycles.size() == 2) {
+                if (cycles->size() == 2) {
                     const bool f0 = plans[0].has_foldover_edge;
                     const bool f1 = plans[1].has_foldover_edge;
                     const int fold_count = static_cast<int>(f0) + static_cast<int>(f1);
@@ -782,7 +762,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     }
                 } else {
                     // Existing behavior for >=3 cycles.
-                    for (size_t c = 0; c < cycles.size(); ++c) {
+                    for (size_t c = 0; c < cycles->size(); ++c) {
                         if (!plans[c].has_sep_dir) {
                             continue;
                         }
@@ -797,7 +777,7 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     }
                 }
 
-                for (size_t c = 0; c < cycles.size(); ++c) {
+                for (size_t c = 0; c < cycles->size(); ++c) {
                     if (!plans[c].has_sep_dir &&
                         squared_distance(plans[c].projected, cube_center) <= 1e-24 && trace_cap) {
                         vdc::debug::emit_debug(debug_sink, [&](std::ostream &message) {
@@ -812,8 +792,8 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                     }
                     plans[c].orientation_gate_moved_to_site =
                         apply_dihedral_orientation_gate_to_cycle_position(
-                            dt, cell_by_index, vit, static_cast<int>(c), plans[c].projected,
-                            strict_context);
+                            dt, topology, cell_by_index, vit, static_cast<int>(c),
+                            plans[c].projected, strict_context);
                     isovertices[c] = plans[c].projected;
 
                     if (observer != nullptr) {
@@ -821,8 +801,8 @@ static std::vector<Vertex_handle> initialize_cycle_isovertices(
                         PositioningPlan record{};
                         record.vertex = vit->info().metadata.id.legacy_value();
                         record.cycle = static_cast<int>(c);
-                        record.cycle_count = static_cast<int>(cycles.size());
-                        record.facet_count = static_cast<int>(cycles[c].size());
+                        record.cycle_count = static_cast<int>(cycles->size());
+                        record.facet_count = static_cast<int>((*cycles)[c].facets.size());
                         record.crossover_candidates_ge4 = plan.foldover_candidates_ge4;
                         record.crossover_found = plan.has_foldover_edge;
                         record.crossover_multiplicity = plan.foldover.count;
@@ -984,7 +964,8 @@ static void report_isovertex_statistics(const IsovertexComputationStats &stats,
 
 vdc::Result<vdc::cycles::CycleResolutionResult> vdc::cycles::compute_cycle_positions(
     Delaunay &dt, const vdc::ScalarGrid &grid, const CycleTopology &topology, float isovalue,
-    const CycleIsovertexOptions &options, CycleResolutionObserver *observer) {
+    const CycleIsovertexOptions &options, CycleResolutionObserver *observer,
+    const CycleInputValidation input_validation) {
     try {
         vdc::debug::emit_debug(options.debug_sink, [](std::ostream &message) {
             message << "[DEL-ISOV] Computing isovertex positions for cycles...";
@@ -993,10 +974,12 @@ vdc::Result<vdc::cycles::CycleResolutionResult> vdc::cycles::compute_cycle_posit
         // Build a direct lookup table for efficient cell access by index.
         const std::vector<Cell_handle> cell_by_index = vdc::delaunay::build_cell_index(dt);
 
-        const vdc::Result<void> input_validation =
-            validate_positioning_inputs(dt, cell_by_index, topology);
-        if (!input_validation) {
-            return input_validation.error();
+        if (input_validation == CycleInputValidation::Validate) {
+            const vdc::Result<void> validation =
+                validate_positioning_inputs(dt, cell_by_index, topology);
+            if (!validation) {
+                return validation.error();
+            }
         }
 
         IsosurfaceEdgeSet strict_isosurface_edges;
@@ -1036,39 +1019,38 @@ vdc::Result<vdc::cycles::CycleResolutionResult> vdc::cycles::compute_cycle_posit
         // Stage 1: Compute initial isovertex positions for all active vertices.
         // ========================================================================
         std::vector<Vertex_handle> multi_cycle_vertices = initialize_cycle_isovertices(
-            dt, grid, isovalue, cell_by_index, stats, options.position_multi_isov_on_delv,
+            dt, topology, grid, isovalue, cell_by_index, stats, options.position_multi_isov_on_delv,
             options.move_cap, options.move_cap_strict, options.sep_split, options.supersample_r,
             options.site_sep_dist, strict_context, observer, options.debug_sink);
 
         if (observer != nullptr) {
-            observer->write_stage(dt, Stage::POSITIONING, stats);
-        }
-
-        vdc::Result<CyclePositions> positioned =
-            collect_and_validate_cycle_positions(dt, topology, "positioning");
-        if (!positioned) {
-            return positioned.error();
+            observer->write_stage(dt, topology, Stage::POSITIONING, stats);
         }
 
         if (options.position_multi_isov_on_delv) {
+            vdc::Result<CyclePositions> positioned =
+                collect_and_validate_cycle_positions(dt, topology, "positioning");
+            if (!positioned) {
+                return positioned.error();
+            }
             vdc::debug::emit_debug(options.debug_sink, [](std::ostream &message) {
                 message << "[DEL-ISOV] Skipping multi-cycle repositioning "
                            "(-position_multi_isov_on_delv).";
             });
             report_isovertex_statistics(stats, options.debug_sink);
             if (observer != nullptr) {
-                observer->write_stage(dt, Stage::FINAL, stats);
+                observer->write_stage(dt, topology, Stage::FINAL, stats);
             }
-            return make_resolution_result(dt, cell_by_index, multi_cycle_vertices,
+            return make_resolution_result(dt, cell_by_index, topology, multi_cycle_vertices,
                                           std::move(positioned).value(), stats, 0, false);
         }
 
         // ========================================================================
         // Stage 2: Resolve self-intersections
         // ========================================================================
-        const std::size_t stabilization_passes =
-            resolve_multicycle_self_intersections(dt, cell_by_index, multi_cycle_vertices, stats,
-                                                  options, sphere_radius, strict_context, observer);
+        const std::size_t stabilization_passes = resolve_multicycle_self_intersections(
+            dt, topology, cell_by_index, multi_cycle_vertices, stats, options, sphere_radius,
+            strict_context, observer);
 
         vdc::Result<CyclePositions> resolved =
             collect_and_validate_cycle_positions(dt, topology, "resolution");
@@ -1081,9 +1063,9 @@ vdc::Result<vdc::cycles::CycleResolutionResult> vdc::cycles::compute_cycle_posit
         // ========================================================================
         report_isovertex_statistics(stats, options.debug_sink);
         if (observer != nullptr) {
-            observer->write_stage(dt, Stage::FINAL, stats);
+            observer->write_stage(dt, topology, Stage::FINAL, stats);
         }
-        return make_resolution_result(dt, cell_by_index, multi_cycle_vertices,
+        return make_resolution_result(dt, cell_by_index, topology, multi_cycle_vertices,
                                       std::move(resolved).value(), stats, stabilization_passes,
                                       stabilization_passes > 0U);
     } catch (const CGAL::Failure_exception &exception) {

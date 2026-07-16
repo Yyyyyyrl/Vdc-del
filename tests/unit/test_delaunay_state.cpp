@@ -22,8 +22,7 @@ SiteCandidate candidate(
 
 } // namespace
 
-TEST_CASE("site canonicalization assigns stable dense strong IDs")
-{
+TEST_CASE("site canonicalization assigns stable source strong IDs") {
     const std::vector<SiteCandidate> input = {
         candidate(2.0, SiteKind::Surface, Point3d{2.0, 1.0, 0.0}, 0),
         candidate(1.0, SiteKind::Surface, Point3d{1.0, 1.0, 0.0}, 1),
@@ -32,7 +31,7 @@ TEST_CASE("site canonicalization assigns stable dense strong IDs")
     const auto result = vdc::delaunay::canonicalize_sites(input);
     REQUIRE(result);
     REQUIRE(result.value().sites.size() == 2);
-    CHECK(result.value().sites[0].metadata.id.value == 0);
+    CHECK(result.value().sites[0].metadata.id.value == 2);
     CHECK(result.value().sites[1].metadata.id.value == 1);
     CHECK(result.value().sites[0].point == input[0].point);
     CHECK(result.value().stats.merged_sites == 1);
@@ -58,8 +57,8 @@ TEST_CASE("real sites win exact dummy collisions in either order")
 TEST_CASE("conflicting exact real sites are rejected")
 {
     const auto differing_samples = vdc::delaunay::canonicalize_sites({
-        candidate(1.0, SiteKind::Surface, Point3d{1.0, 0.0, 0.0}, 3),
-        candidate(1.0, SiteKind::Surface, Point3d{2.0, 0.0, 0.0}, 7),
+        candidate(1.0, SiteKind::Surface, Point3d{1.0, 0.0, 0.0}, 0),
+        candidate(1.0, SiteKind::Surface, Point3d{2.0, 0.0, 0.0}, 1),
     });
     REQUIRE_FALSE(differing_samples);
     CHECK(differing_samples.error().code == vdc::ErrorCode::DuplicateSiteConflict);
@@ -84,11 +83,26 @@ TEST_CASE("canonicalization uses exact rather than epsilon point equality")
 {
     const double adjacent = std::nextafter(1.0, 2.0);
     const auto result = vdc::delaunay::canonicalize_sites({
-        candidate(1.0, SiteKind::Dummy),
-        candidate(adjacent, SiteKind::Dummy),
+        candidate(1.0, SiteKind::Dummy, std::nullopt, 0),
+        candidate(adjacent, SiteKind::Dummy, std::nullopt, 1),
     });
     REQUIRE(result);
     CHECK(result.value().sites.size() == 2);
+}
+
+TEST_CASE("canonicalization rejects invalid source identity") {
+    const auto duplicate_source = vdc::delaunay::canonicalize_sites({
+        candidate(1.0, SiteKind::Dummy, std::nullopt, 0),
+        candidate(2.0, SiteKind::Dummy, std::nullopt, 0),
+    });
+    REQUIRE_FALSE(duplicate_source);
+    CHECK(duplicate_source.error().code == vdc::ErrorCode::InvalidArgument);
+
+    const auto out_of_range_source = vdc::delaunay::canonicalize_sites({
+        candidate(1.0, SiteKind::Dummy, std::nullopt, 1),
+    });
+    REQUIRE_FALSE(out_of_range_source);
+    CHECK(out_of_range_source.error().code == vdc::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("refinement collisions preserve real sites and upgrade dummy sites")

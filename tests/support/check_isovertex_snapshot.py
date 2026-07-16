@@ -655,10 +655,11 @@ def run_trace_once(binary: pathlib.Path, fixture_dir: pathlib.Path,
     require(final_name in files, f"multi-isov trace repetition {repetition} lacks {final_name}")
     local = parse_unresolved_summary(files[local_name], local_name)
     final = parse_unresolved_summary(files[final_name], final_name)
-    require(local["count"] == 2,
-            f"multi-isov trace repetition {repetition} must have 2 local unresolved vertices")
-    require(final["count"] == 2,
-            f"multi-isov trace repetition {repetition} must have 2 final unresolved vertices")
+    frozen_unresolved = {"count": 1, "vertices": [164]}
+    require(local == frozen_unresolved,
+            f"multi-isov trace repetition {repetition} changed the frozen local unresolved set")
+    require(final == frozen_unresolved,
+            f"multi-isov trace repetition {repetition} changed the frozen final unresolved set")
 
     witnesses = trace_witness_inventory(files)
     summary = {

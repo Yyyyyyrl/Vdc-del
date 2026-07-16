@@ -55,9 +55,28 @@ def write_integer(path: pathlib.Path, shape: Shape, field: Field, kind: str) -> 
         payload = bytes(max(0, min(255, round(value))) for value in raw)
         pack_kind = "uchar"
     else:
-        payload = struct.pack(f"<{len(raw)}H", *(max(0, min(65535, round(value))) for value in raw))
+        payload = struct.pack(
+            f"<{len(raw)}H", *(max(0, min(65535, round(value))) for value in raw)
+        )
         pack_kind = "ushort"
-    path.write_bytes(header(pack_kind, shape, "raw", (1.0, 1.0, 1.0), (0.0, 0.0, 0.0)) + payload)
+    path.write_bytes(
+        header(pack_kind, shape, "raw", (1.0, 1.0, 1.0), (0.0, 0.0, 0.0)) + payload
+    )
+
+
+def write_ascii(
+    path: pathlib.Path,
+    shape: Shape,
+    field: Field,
+    *,
+    spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    origin: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> None:
+    """Write a reviewable fixture whose sample order matches the binary fixtures."""
+    payload = " ".join(format(value, ".9g") for value in values(shape, field))
+    path.write_bytes(
+        header("float", shape, "ascii", spacing, origin) + payload.encode("ascii") + b"\n"
+    )
 
 
 def main() -> int:
@@ -73,8 +92,18 @@ def main() -> int:
     saddle = lambda x, y, z: (x - center[0]) * (y - center[1]) - 0.35 * (z - center[2])
 
     write_float(args.output / "sphere_float_gzip.nrrd", shape, sphere, gzip_encoded=True)
-    write_integer(args.output / "plane_uchar.nrrd", shape, lambda x, y, z: 20 + 5 * plane(x, y, z), "uchar")
-    write_integer(args.output / "sphere_ushort.nrrd", shape, lambda x, y, z: 1000 * sphere(x, y, z), "ushort")
+    write_integer(
+        args.output / "plane_uchar.nrrd",
+        shape,
+        lambda x, y, z: 20 + 5 * plane(x, y, z),
+        "uchar",
+    )
+    write_integer(
+        args.output / "sphere_ushort.nrrd",
+        shape,
+        lambda x, y, z: 1000 * sphere(x, y, z),
+        "ushort",
+    )
     write_float(args.output / "saddle_float.nrrd", shape, saddle)
     write_float(
         args.output / "nonuniform_origin_float.nrrd",
@@ -84,6 +113,47 @@ def main() -> int:
         origin=(-3.0, 4.0, 10.0),
     )
     write_float(args.output / "all_positive_float.nrrd", (2, 2, 2), lambda x, y, z: 1.0)
+    write_ascii(
+        args.output / "axis_plane_float_ascii.nrrd",
+        (3, 3, 3),
+        lambda x, y, z: x - 1.0,
+    )
+    write_ascii(
+        args.output / "tilted_plane_float_ascii.nrrd",
+        (3, 3, 3),
+        lambda x, y, z: x + 2.0 * y - z - 2.0,
+    )
+    write_ascii(
+        args.output / "boundary_crossing_float_ascii.nrrd",
+        (3, 3, 3),
+        lambda x, y, z: x + y + z - 0.5,
+    )
+    write_ascii(
+        args.output / "multicycle_checkerboard_float_ascii.nrrd",
+        (4, 4, 4),
+        lambda x, y, z: 1.0 if (x + y + z) % 2 == 0 else -1.0,
+    )
+    write_ascii(
+        args.output / "minimal_tie_float_ascii.nrrd",
+        (2, 2, 2),
+        lambda x, y, z: x + y + z - 1.0,
+    )
+    write_ascii(
+        args.output / "all_negative_float_ascii.nrrd",
+        (2, 2, 2),
+        lambda x, y, z: -1.0,
+    )
+    write_ascii(
+        args.output / "anisotropic_float_ascii.nrrd",
+        (5, 5, 5),
+        lambda x, y, z: (x - 2.0) ** 2 + (y - 2.0) ** 2 + (z - 2.0) ** 2 - 1.5,
+        spacing=(0.25, 2.0, 5.0),
+    )
+    write_ascii(
+        args.output / "thin_slab_float_ascii.nrrd",
+        (5, 5, 2),
+        lambda x, y, z: (x - 2.0) ** 2 + (y - 2.0) ** 2 + (z - 0.5) ** 2 - 2.5,
+    )
     return 0
 
 

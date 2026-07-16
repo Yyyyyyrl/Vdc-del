@@ -538,13 +538,6 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
             cycle_topology = std::move(cycle_detection).value();
         }
 
-        if (vdc::debug::cycle_topology_snapshot_requested()) {
-            auto topology_parity =
-                verify_legacy_cycle_topology_parity(triangulation, cycle_topology);
-            if (!topology_parity) {
-                return topology_parity.error();
-            }
-        }
         vdc::debug::dump_cycle_topology_snapshot(triangulation, cycle_topology, "initial");
 
         if (options.cycles.repair_enabled) {
@@ -564,7 +557,8 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
                 return modify_cycles_pass(
                     triangulation, cycle_topology,
                     options.cycles.pairing_decider_enabled ? &pairing_states : nullptr,
-                    repair_options, context.debug_sink, context.progress_diagnostic_sink);
+                    repair_options, context.debug_sink,
+                    context.compatibility.verbose ? context.progress_diagnostic_sink : nullptr);
             }();
             if (!modification) {
                 return modification.error();
@@ -583,13 +577,6 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
                     modification_result.unresolved_vertices.size()});
         }
 
-        if (vdc::debug::cycle_topology_snapshot_requested()) {
-            auto topology_parity =
-                verify_legacy_cycle_topology_parity(triangulation, cycle_topology);
-            if (!topology_parity) {
-                return topology_parity.error();
-            }
-        }
         vdc::debug::dump_cycle_topology_snapshot(triangulation, cycle_topology, "final");
     }
 
@@ -646,7 +633,7 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
 
     if (!context.compatibility.dump_multicycle_json.empty()) {
         vdc::debug::dump_multicycle_vertex_example_json(context.compatibility.dump_multicycle_json,
-                                                        dump_options, triangulation,
+                                                        dump_options, triangulation, cycle_topology,
                                                         context.progress_diagnostic_sink);
     }
 
@@ -663,7 +650,8 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
         std::vector<cycles::CycleAssignment> vertex_sources;
         auto index_mesh = mesh::build_surface_mesh(
             triangulation, cycle_topology, resolution.positions, &diagnostics,
-            needs_debug_mesh_metadata ? &vertex_sources : nullptr);
+            needs_debug_mesh_metadata ? &vertex_sources : nullptr,
+            mesh::MeshInputValidation::AlreadyValidated);
         if (!index_mesh) {
             return index_mesh.error();
         }
@@ -694,7 +682,8 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
             }
         }
         auto converted_mesh = mesh::convert_mesh_to_physical_coordinates(
-            std::move(index_mesh).value(), algorithm_grid->transform());
+            std::move(index_mesh).value(), algorithm_grid->transform(),
+            mesh::MeshInputValidation::AlreadyValidated);
         if (!converted_mesh) {
             return converted_mesh.error();
         }

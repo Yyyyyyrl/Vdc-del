@@ -1,11 +1,17 @@
 #include "cycles/cycle_positioning.h"
+#include "vdc_debug.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -16,12 +22,43 @@ using vdc::cycles::CycleAssignment;
 using vdc::cycles::CycleClosure;
 using vdc::cycles::CycleId;
 using vdc::cycles::CycleIsovertexOptions;
+using vdc::cycles::CycleResolutionObserver;
 using vdc::cycles::CycleTopology;
 using vdc::cycles::FacetKey;
 using vdc::cycles::FacetVertexKey;
 using vdc::cycles::ResolutionStatus;
 using vdc::cycles::ResolutionStrategy;
 using vdc::cycles::VertexId;
+
+class RecordingObserver final : public CycleResolutionObserver {
+  public:
+    [[nodiscard]] bool traces_vertex(int) const noexcept override { return true; }
+    [[nodiscard]] bool traces_intersection_details() const noexcept override { return true; }
+    [[nodiscard]] bool logs_unresolved_vertices() const noexcept override { return true; }
+    [[nodiscard]] bool logs_within_cycle_vertices() const noexcept override { return true; }
+
+    void record_positioning_plan(const vdc::cycles::PositioningPlan &) noexcept override {
+        ++positioning_plans;
+    }
+    void record_move_cap_trace(const vdc::cycles::MoveCapTrace &) noexcept override {
+        ++move_cap_traces;
+    }
+    void record_selfi_cycle_metadata(const vdc::Delaunay &, const CycleTopology &,
+                                     vdc::Vertex_handle,
+                                     const std::vector<vdc::Cell_handle> &) noexcept override {
+        ++cycle_metadata_records;
+    }
+    void write_stage(const vdc::Delaunay &, const CycleTopology &, vdc::cycles::Stage,
+                     const vdc::cycles::IsovertexComputationStats &,
+                     const vdc::cycles::PassSummary & = {}) const noexcept override {
+        ++stage_records;
+    }
+
+    int positioning_plans = 0;
+    int move_cap_traces = 0;
+    int cycle_metadata_records = 0;
+    mutable int stage_records = 0;
+};
 
 struct TetraFixture {
     vdc::Delaunay triangulation;
@@ -130,11 +167,10 @@ struct TetraFixture {
 
 } // namespace
 
-TEST_CASE("missing cycle assignment fails before legacy positions are mutated") {
+TEST_CASE("missing cycle assignment fails before positions are mutated") {
     TetraFixture fixture;
     CycleTopology topology = fixture.one_cycle_topology(false);
     topology.facet_assignments.clear();
-    fixture.owner->info().facet_cycles = {{{0, fixture.owner_facets[0]}}};
     const vdc::Point sentinel(9.0, 8.0, 7.0);
     fixture.owner->info().cycle_isovertices = {sentinel};
 
@@ -147,11 +183,11 @@ TEST_CASE("missing cycle assignment fails before legacy positions are mutated") 
     CHECK(fixture.owner->info().cycle_isovertices[0] == sentinel);
 }
 
-TEST_CASE("reordered legacy cycle fails before legacy positions are mutated") {
+TEST_CASE("invalid explicit cycle facet fails before positions are mutated") {
     TetraFixture fixture;
-    const CycleTopology topology = fixture.one_cycle_topology(true);
-    fixture.owner->info().facet_cycles = {
-        {{0, fixture.owner_facets[1]}, {0, fixture.owner_facets[0]}}};
+    CycleTopology topology = fixture.one_cycle_topology(true);
+    topology.cycles_by_vertex.at(fixture.owner->info().metadata.id)[0].facets[0].facet_index =
+        vdc::cycles::kInvalidFacetIndex;
     const vdc::Point sentinel(6.0, 5.0, 4.0);
     fixture.owner->info().cycle_isovertices = {sentinel};
 
@@ -167,8 +203,6 @@ TEST_CASE("reordered legacy cycle fails before legacy positions are mutated") {
 TEST_CASE("forced-site unresolved outcome reports no geometric strategy") {
     TetraFixture fixture;
     const CycleTopology topology = fixture.two_cycle_topology();
-    fixture.owner->info().facet_cycles = {{{0, fixture.owner_facets[0]}},
-                                          {{0, fixture.owner_facets[1]}}};
     CycleIsovertexOptions options;
     options.position_multi_isov_on_delv = true;
 
@@ -183,4 +217,89 @@ TEST_CASE("forced-site unresolved outcome reports no geometric strategy") {
     CHECK(result.value().statistics.self_intersection_detected == 1);
     CHECK(result.value().statistics.self_intersection_unresolved == 1);
     CHECK(result.value().statistics.had_unresolved);
+}
+
+TEST_CASE("trace observer cannot change cycle positioning decisions") {
+    TetraFixture without_observer;
+    TetraFixture with_observer;
+    const CycleTopology baseline_topology = without_observer.two_cycle_topology();
+    const CycleTopology observed_topology = with_observer.two_cycle_topology();
+    CycleIsovertexOptions options;
+    options.move_cap_strict = false;
+
+    const auto baseline = vdc::cycles::compute_cycle_positions(
+        without_observer.triangulation, without_observer.grid, baseline_topology, 0.0F, options);
+    RecordingObserver observer;
+    const auto observed =
+        vdc::cycles::compute_cycle_positions(with_observer.triangulation, with_observer.grid,
+                                             observed_topology, 0.0F, options, &observer);
+
+    REQUIRE(baseline);
+    REQUIRE(observed);
+    CHECK(observed.value().status == baseline.value().status);
+    CHECK(observed.value().strategy == baseline.value().strategy);
+    CHECK(with_observer.owner->info().cycle_isovertices ==
+          without_observer.owner->info().cycle_isovertices);
+    CHECK(observed.value().statistics.self_intersection_detected ==
+          baseline.value().statistics.self_intersection_detected);
+    CHECK(observed.value().statistics.self_intersection_resolved ==
+          baseline.value().statistics.self_intersection_resolved);
+    CHECK(observed.value().statistics.self_intersection_unresolved ==
+          baseline.value().statistics.self_intersection_unresolved);
+    CHECK(observer.positioning_plans > 0);
+    CHECK(observer.move_cap_traces > 0);
+    CHECK(observer.cycle_metadata_records > 0);
+    CHECK(observer.stage_records > 0);
+}
+
+TEST_CASE("cycle trace recorder serializes structured observations from explicit config") {
+    vdc::debug::CycleTraceConfig config;
+    config.traced_vertices.insert(17);
+    const std::filesystem::path output_dir =
+        std::filesystem::temp_directory_path() /
+        ("vdc-cycle-trace-observer-" + std::to_string(reinterpret_cast<std::uintptr_t>(&config)));
+    std::error_code error;
+    std::filesystem::remove_all(output_dir, error);
+    config.selfi_dump_dir = output_dir;
+
+    vdc::debug::CycleTraceRecorder recorder(std::move(config));
+    vdc::cycles::SimplifyCycleTrace trace;
+    trace.vertex_index = 17;
+    trace.cycle_index = 2;
+    trace.center = vdc::Point(1.0, 2.0, 3.0);
+    trace.initial_facet_count = 3;
+    trace.final_facet_count = 2;
+    trace.total_iterations = 1;
+    trace.simplified = true;
+    recorder.record_simplify_cycle_trace(trace);
+
+    std::ifstream input(output_dir / "sim_cyc_v17_c2.txt");
+    REQUIRE(input);
+    std::ostringstream contents;
+    contents << input.rdbuf();
+    CHECK(contents.str() == "vertex_index 17\n"
+                            "cycle_index 2\n"
+                            "center 1 2 3\n"
+                            "initial_facet_count 3\n\n"
+                            "final_facet_count 2\n"
+                            "total_iterations 1\n"
+                            "simplified yes\n");
+
+    input.close();
+    std::filesystem::remove_all(output_dir, error);
+}
+
+TEST_CASE("cycle trace recorder forwards downstream observation interest") {
+    RecordingObserver downstream;
+    vdc::debug::CycleTraceRecorder recorder(vdc::debug::CycleTraceConfig{}, &downstream);
+
+    CHECK(recorder.traces_vertex(29));
+    CHECK(recorder.traces_intersection_details());
+    CHECK(recorder.logs_unresolved_vertices());
+    CHECK(recorder.logs_within_cycle_vertices());
+
+    vdc::cycles::MoveCapTrace trace;
+    trace.vertex_index = 29;
+    recorder.record_move_cap_trace(trace);
+    CHECK(downstream.move_cap_traces == 1);
 }

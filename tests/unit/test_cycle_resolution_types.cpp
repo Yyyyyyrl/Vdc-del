@@ -30,9 +30,9 @@ TEST_CASE("cycle positions are keyed by owner and owner-local cycle")
     const CycleAssignment second_owner{VertexId{5}, CycleId{0}};
     const CycleAssignment second_cycle{VertexId{4}, CycleId{1}};
 
-    positions.by_cycle.emplace(first, Point3d{1.0, 2.0, 3.0});
-    positions.by_cycle.emplace(second_owner, Point3d{4.0, 5.0, 6.0});
-    positions.by_cycle.emplace(second_cycle, Point3d{7.0, 8.0, 9.0});
+    REQUIRE(positions.insert(first, Point3d{1.0, 2.0, 3.0}));
+    REQUIRE(positions.insert(second_owner, Point3d{4.0, 5.0, 6.0}));
+    REQUIRE(positions.insert(second_cycle, Point3d{7.0, 8.0, 9.0}));
 
     REQUIRE(positions.find(first) != nullptr);
     CHECK(positions.find(first)->x == 1.0);

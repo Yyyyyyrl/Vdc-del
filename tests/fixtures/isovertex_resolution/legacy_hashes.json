@@ -150,21 +150,21 @@
       "had_unresolved": true,
       "multi_cycle": 53,
       "self_intersection_detected": 9,
-      "self_intersection_resolved": 3,
-      "self_intersection_unresolved": 6,
+      "self_intersection_resolved": 2,
+      "self_intersection_unresolved": 7,
       "single_cycle": 261,
-      "strat_geometric_separation": 3
+      "strat_geometric_separation": 2
     },
-    "mesh_sha256": "213fa8955fd8bde83b90e6d59396fdc9f43dc0be150dc83e8f18d4f6056bbf84",
+    "mesh_sha256": "149d925589c03eb07627bb4b76d6969cd9f12ffd5a745940f9dd9a7d8cdfee5d",
     "owners": 314,
     "positioning_plans": 112,
     "snapshots": {
-      "final": "abb15f54ddbe5b1216e98ecd61b8dbfec11f3de8bba0d019be518e5622fc4eb9",
-      "positioning": "c7830724616e99718b0183d4cdb667d8c3b121978114c63be65f9734d6cc621c",
-      "stage2-pass-1-foldover": "e3229f4679eedf2a5c9dc5fbd4e16d931719a9e91d9ef8575255f7b90667ef26",
-      "stage2-pass-1-multicycle": "c0c53d356b5987ce29a76ac8ced4b72fff6478352e5def27f5979e14f3046928",
-      "stage2-pass-2-foldover": "ec59d54e30450e04f02356b688313771fb524d9774809c93cd9df68693c66f98",
-      "stage2-pass-2-multicycle": "9778bc23174d3f1c37f9d584a94c573b02cb490f881f4804c6e8c76bb2d22b61"
+      "final": "bf31390280c29cc5191a7a5955cd8cf7f080950b89020157f6280a72f9d7733a",
+      "positioning": "a14cd5db86180f96458c984ac64f2230d016dbf67477d4f3eedff84f9339c0c0",
+      "stage2-pass-1-foldover": "884469b26065a2363277082cbe2c74347bb24344c1e779ef05e6143c129aec33",
+      "stage2-pass-1-multicycle": "741eba17290c9e016fafca5b8588a856bc790136b5159a1d5a8d8c6bf831077d",
+      "stage2-pass-2-foldover": "08ce646b2a4f8d8dc3ffb387a8d0ee1e79ff315970202b5724f072781f124eee",
+      "stage2-pass-2-multicycle": "070d09e6c76b5a6290e26321e4368a993f666898f7d92ec48671d3ac2e062e15"
     }
   },
   "relax_foldover_sep": {
@@ -189,14 +189,14 @@
       "single_cycle": 261,
       "strat_geometric_separation": 0
     },
-    "mesh_sha256": "a1b9a155481fe7fd1eb90fe901ca4480237f77f0f7bd9e3d618d9d7d000bd874",
+    "mesh_sha256": "d3a69788b50ea58252928c5d8ed26e066d4191481b4ed8be8435f3b0413c6f34",
     "owners": 314,
     "positioning_plans": 112,
     "snapshots": {
-      "final": "302242c77093f77ab0d757919156b020c54d0d8478238bd63e5cbfcf80df2579",
-      "positioning": "eb989e3c1cb25d59f3d8d2e2f28ea1d28043a092ad3f7e1e7dd51ccbdea51742",
-      "stage2-pass-1-foldover": "381f85593d3a829435e2f6445c38b8a7a6bab46412776ce1f9837df38edcab1f",
-      "stage2-pass-1-multicycle": "c69cd9784c5ff4af0a5e9ac74cdf2b51036f751b30834719a3bfcd72d5814299"
+      "final": "8b94ce5811b84d2e6b16be05eb10ce72480d24b674235161f5bbf1e5969bb43f",
+      "positioning": "ced98272fd02a274ee5e1630cd7ac260a3a0097fa417b4d63c36ed58653b4444",
+      "stage2-pass-1-foldover": "d449db71ab26acb9f5cbd227538a198ab47931f17bdc529b697294e007b33b2b",
+      "stage2-pass-1-multicycle": "1f20c7316023d8ca9c8f910569849dd74cc99200ee5a1586c44767a47ad036b6"
     }
   },
   "saddle_default_strict": {
@@ -307,26 +307,26 @@
       "simplify_attempted": 0
     },
     "final_statistics": {
-      "had_unresolved": false,
+      "had_unresolved": true,
       "multi_cycle": 53,
       "self_intersection_detected": 4,
-      "self_intersection_resolved": 4,
-      "self_intersection_unresolved": 0,
+      "self_intersection_resolved": 3,
+      "self_intersection_unresolved": 1,
       "single_cycle": 261,
-      "strat_geometric_separation": 4
+      "strat_geometric_separation": 3
     },
-    "mesh_sha256": "50caac9ca80eedc76ee879d660e3baff4e95ef944e23913402b3a07c77bd4e6b",
+    "mesh_sha256": "b2f04f404fd2835e70ff70e2fea77996445f829369294b5d240b6fc7eb1f58e4",
     "owners": 314,
     "positioning_plans": 112,
     "snapshots": {
-      "final": "a5bf1e0cf53db659b511691ab5a85777fccf80eea16268d30f7778494799d03d",
-      "positioning": "b4b982ed0ec746baff52331557d85b1ef67343b7928c0227938364947c339ce8",
-      "stage2-pass-1-foldover": "5fca8c149fa36d3fc725221a5d2f69563dce76c398c782b80d86a96616e5a753",
-      "stage2-pass-1-multicycle": "a4fe36d6feb0bc825f4fc66c9daaa39cc04c163b38aa077f0083c7d1f5b1544c",
-      "stage2-pass-2-foldover": "b6e32afd2c72e5179d8825129c44238f91f1f501d91d8c32ee745e023fc25e64",
-      "stage2-pass-2-multicycle": "a1fa1c59c8996a8b0088c0b5bde702ce194a89bfbaf4c131e797f2b3374b636c",
-      "stage2-pass-3-foldover": "e7cb410513b2667cb09b12864c20a8e888646b527c5e1d43eeb2b9eaa1ad7f05",
-      "stage2-pass-3-multicycle": "9a4f74943346509b34ac3e9aee098ea160a52d192e5a05fff8e242aea7d64ddb"
+      "final": "c2cf8d0238e5c7a5450171872bd039ec23b98fdaa84401157a2329dfa149e16b",
+      "positioning": "81df2018467a0dfd1f6c6a8a31e59f3355c4c53ea576a53be8ac77e13ea707b9",
+      "stage2-pass-1-foldover": "ff7fdae740536a55438f21a000e8dadf131b783e58afd2108dd8b1861a350d11",
+      "stage2-pass-1-multicycle": "775965b998672334e90ecb7ecb0b99d79ed63a760825d935f5d0ee0b1a8ae73e",
+      "stage2-pass-2-foldover": "88b3fc85eda1295417220e57f725ab10dd5c31b8b6edaaaeeab59ce70b7d5a6c",
+      "stage2-pass-2-multicycle": "21f307c1cb484b434c0e8ab9782546a6d3cdcacf77804627c0777bac56d4421c",
+      "stage2-pass-3-foldover": "f493a3ccc134cdf0471035ed6f32d3b7b190eb36eeb5ae1935f75ad94e5d149f",
+      "stage2-pass-3-multicycle": "d0fda9e7207ab3fa150b7e8af12ba7246379d207005156acfe38e4a93b33d23f"
     }
   },
   "strict_foldover_sep": {
@@ -346,21 +346,21 @@
       "had_unresolved": true,
       "multi_cycle": 53,
       "self_intersection_detected": 4,
-      "self_intersection_resolved": 2,
-      "self_intersection_unresolved": 2,
+      "self_intersection_resolved": 1,
+      "self_intersection_unresolved": 3,
       "single_cycle": 261,
-      "strat_geometric_separation": 2
+      "strat_geometric_separation": 1
     },
-    "mesh_sha256": "1cd83cc575d1b39e6d0eb6871f4c4a9e01c5fe30b3a2d945ba6e57c8cc2ae486",
+    "mesh_sha256": "a3699ead6fef2d3d75d6f80143a32aae1ee41ebd14797223dfae5b66d4df34cd",
     "owners": 314,
     "positioning_plans": 112,
     "snapshots": {
-      "final": "e6921d6ba5646091a24a4f6ae164ce2aa7ec41d3bd8a2aac904222b59b59c43e",
-      "positioning": "e8797230400cce5750a10ecba72af4b3a811154ee5b32b59ae3f2583a9014870",
-      "stage2-pass-1-foldover": "3e9aefee596bf602b53aaf086b66697ebabb70ef9f20cdd04492aa0a7f1a7600",
-      "stage2-pass-1-multicycle": "32a0e1de9a0dd4f157983678362a4882d81faff31ac159534b4302ac199c4202",
-      "stage2-pass-2-foldover": "821d0db1f3d3628f8f5466a38409e66f99ec4f2558fa7f92517b07cb139d9b15",
-      "stage2-pass-2-multicycle": "a1b6f0c939ae1e2967d8a02003e03fcb80f3d5be3514904bc168d9a5185eb7d1"
+      "final": "94152b7cac0a2785fd7beccef5255613fcd7b635f6de545f8d4b98bf6695c565",
+      "positioning": "dd4cb4b7c3b9943d42f7b8b0783d0165f5562466155f7e6c72d0ce2de35dcea9",
+      "stage2-pass-1-foldover": "f54fcff0184fe168ab6d6c0512c40956c17e165afc1edfd72e736de32b7c0288",
+      "stage2-pass-1-multicycle": "ae0c6d337f3211aa31df5a7953af820a8bd929f2bddd49eea116fc4007a26823",
+      "stage2-pass-2-foldover": "1046c22625023239d18b06b742a88b8e87b3334b87593d2d4101f8fba7b99062",
+      "stage2-pass-2-multicycle": "1c6592273220798941f03827eb8e3994843194ce47e21a7f7c000d3fc9450a06"
     }
   },
   "strict_no_foldover": {
@@ -385,14 +385,14 @@
       "single_cycle": 261,
       "strat_geometric_separation": 0
     },
-    "mesh_sha256": "52cb5f06d4c80e37abde8455c328e2c8e2e9b1acc7c1bc066b70d26758363dfb",
+    "mesh_sha256": "b3106a246dea13252cd504b0a4e7ec2f9bdb7bde260b2edd8046296e97bf058c",
     "owners": 314,
     "positioning_plans": 112,
     "snapshots": {
-      "final": "7c8986973fb7c0d817bd9a612dab2e1c32721af9dc0460573c1fd5fe89981399",
-      "positioning": "9496a255a45ba8c4a6be0f935dd6e540f97067ad2c0a7c79c0094884139372a9",
-      "stage2-pass-1-foldover": "adcc2282f432c8c82ff2f990548bb1767d56d0046209760ba48810e5f0c35436",
-      "stage2-pass-1-multicycle": "0d039cea7686852e873b567b6d58f2fb1392f997105842a933f4726697bb99c1"
+      "final": "eb85356409f428e9fd5987b5d05cfed38ee5716859ee62506bb06acaee562647",
+      "positioning": "993e9e7bac87bcbef4cdf45e7ef394dc9b47def56805c64cd70d4a29ae2961d8",
+      "stage2-pass-1-foldover": "8bc0a5f65ff5995ad79f4acea635f7eb1450ab9fe445ff891bf6f23fca4c6077",
+      "stage2-pass-1-multicycle": "4497df0a88d4c5ef9fdf112650d64f0851e36d4612b702d5f01d4d64618f34cd"
     }
   }
 }

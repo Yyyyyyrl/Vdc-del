@@ -142,6 +142,7 @@ struct CycleTopology {
 
     [[nodiscard]] const std::vector<Cycle>* cycles(VertexId owner) const noexcept;
     [[nodiscard]] const Cycle* cycle(VertexId owner, CycleId id) const noexcept;
+    [[nodiscard]] const Cycle *containing_cycle(VertexId owner, FacetKey facet) const noexcept;
     [[nodiscard]] const CycleAssignment* assignment(FacetVertexKey key) const noexcept;
 };
 

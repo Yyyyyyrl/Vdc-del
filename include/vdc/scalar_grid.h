@@ -34,10 +34,10 @@ public:
         std::size_t y,
         std::size_t z) const;
 
-    [[nodiscard]] float value_unchecked(
-        std::size_t x,
-        std::size_t y,
-        std::size_t z) const noexcept;
+    [[nodiscard]] float value_unchecked(std::size_t x, std::size_t y,
+                                        std::size_t z) const noexcept {
+        return values_[linear_index(x, y, z)];
+    }
 
     Result<void> set_value(
         std::size_t x,
@@ -49,10 +49,11 @@ public:
     [[nodiscard]] Point3d physical_to_index(Point3d point) const;
 
 private:
-    [[nodiscard]] std::size_t linear_index(
-        std::size_t x,
-        std::size_t y,
-        std::size_t z) const noexcept;
+  [[nodiscard]] std::size_t linear_index(std::size_t x, std::size_t y,
+                                         std::size_t z) const noexcept {
+      return z * shape_.sample_counts[0] * shape_.sample_counts[1] + y * shape_.sample_counts[0] +
+             x;
+  }
 
     GridShape shape_;
     GridTransform transform_;

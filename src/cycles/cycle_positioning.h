@@ -19,7 +19,7 @@ namespace vdc {
 //! Compute the centroid of a cycle's Voronoi-edge/isovalue intersections.
 [[nodiscard]] Point compute_centroid_of_voronoi_edge_and_isosurface(
     const Delaunay &dt, const vdc::ScalarGrid &grid, float isovalue, Vertex_handle vertex,
-    const std::vector<std::pair<int, int>> &cycle_facets,
+    const std::vector<vdc::cycles::FacetKey> &cycle_facets,
     const std::vector<Cell_handle> &cell_by_index);
 
 //! Return the legacy effective-cell projection radius for a multi-cycle site.
@@ -29,11 +29,17 @@ namespace vdc {
 
 namespace cycles {
 
+enum class CycleInputValidation {
+    Validate,
+    AlreadyValidated,
+};
+
 //! Compute and validate one position for every cycle in the explicit topology.
 [[nodiscard]] vdc::Result<CycleResolutionResult>
 compute_cycle_positions(Delaunay &dt, const vdc::ScalarGrid &grid, const CycleTopology &topology,
                         float isovalue, const CycleIsovertexOptions &options,
-                        CycleResolutionObserver *observer = nullptr);
+                        CycleResolutionObserver *observer = nullptr,
+                        CycleInputValidation input_validation = CycleInputValidation::Validate);
 
 } // namespace cycles
 } // namespace vdc

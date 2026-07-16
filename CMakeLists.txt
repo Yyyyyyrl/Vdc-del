@@ -23,7 +23,24 @@ option(VDC_ENABLE_WARNINGS "Enable project warning flags" ON)
 option(VDC_ENABLE_WARNINGS_AS_ERRORS "Treat project warnings as errors" OFF)
 option(VDC_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(VDC_BUILD_CGAL_MESHER "Build the experimental CGAL mesher" OFF)
+option(
+  VDC_ENABLE_LOCAL_DATA_TESTS
+  "Enable manual local-corpus characterization against a frozen benchmark report"
+  OFF
+)
 set(TEEM_ROOT "" CACHE PATH "Optional Teem installation prefix")
+set(VDC_LOCAL_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/volvis" CACHE PATH
+    "Local NRRD corpus directory for the opt-in characterization gate")
+set(VDC_LOCAL_IJKMESHINFO "${CMAKE_CURRENT_SOURCE_DIR}/tool/ijkmeshinfo" CACHE FILEPATH
+    "ijkmeshinfo executable for the opt-in local-data gate")
+set(VDC_LOCAL_BASELINE_REPORT "" CACHE PATH
+    "Frozen benchmark report file or directory for the opt-in local-data gate")
+set(
+  VDC_LOCAL_DATA_CASES
+  "fuel:70.5;aneurysm:30.5;engine:100.5;silicium:120.5"
+  CACHE STRING
+  "Semicolon-separated NAME:ISOVALUE corpus for the opt-in local-data gate"
+)
 
 include(VdcCompilerOptions)
 find_package(CGAL REQUIRED COMPONENTS Core)

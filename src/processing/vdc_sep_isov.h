@@ -28,19 +28,6 @@ namespace vdc {
 std::vector<Cube> separate_active_cubes(std::vector<Cube> &activeCubes, const vdc::ScalarGrid &grid,
                                         float isovalue, int sep_dist, int sep_split);
 
-//! @brief Compute accurate iso-crossing point using edge-intersection centroids
-/*!
- * Finds all edge-isovalue intersections and returns their centroid.
- * Used for separation logic and for locating isosurface sample points within a cube.
- *
- * @param grid The scalar grid
- * @param i,j,k Cube indices
- * @param isovalue Target isovalue
- * @return Centroid of edge-crossing points
- */
-Point compute_iso_crossing_point_accurate(const vdc::ScalarGrid &grid, int i, int j, int k,
-                                          float isovalue);
-
 } // namespace vdc
 
 #endif // VDC_PROCESSING_VDC_SEP_ISOV_H
