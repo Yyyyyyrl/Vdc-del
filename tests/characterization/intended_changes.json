@@ -5,7 +5,9 @@
     {
       "id": "IC-001",
       "introduced_in": 8,
-      "matrix_cases": ["nonuniform_origin"],
+      "matrix_cases": [
+        "nonuniform_origin"
+      ],
       "allowed_paths": [
         "outputs.mesh.off.mesh.bounds.min[0]",
         "outputs.mesh.off.mesh.bounds.min[1]",
@@ -32,12 +34,35 @@
         "invalid_origin"
       ],
       "case_allowed_paths": {
-        "missing_input": ["stderr"],
-        "invalid_dimension": ["returncode", "stdout", "stderr"],
-        "nonfinite_scalar": ["returncode", "stdout", "stderr", "outputs.mesh.off"],
-        "missing_spacing": ["stderr"],
-        "invalid_spacing": ["returncode", "stdout", "stderr", "outputs.mesh.off"],
-        "invalid_origin": ["returncode", "stdout", "stderr", "outputs.mesh.off"]
+        "missing_input": [
+          "stderr"
+        ],
+        "invalid_dimension": [
+          "returncode",
+          "stdout",
+          "stderr"
+        ],
+        "nonfinite_scalar": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off"
+        ],
+        "missing_spacing": [
+          "stderr"
+        ],
+        "invalid_spacing": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off"
+        ],
+        "invalid_origin": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off"
+        ]
       },
       "comparison": "Validation status and structured diagnostic text may change."
     },
@@ -46,14 +71,22 @@
       "introduced_in": 8,
       "matrix_cases": [],
       "allowed_paths": [],
-      "external_cells": ["writer failure unit tests"],
+      "external_cells": [
+        "writer failure unit tests"
+      ],
       "comparison": "No partial output remains after a failed atomic write."
     },
     {
       "id": "IC-004",
       "introduced_in": 9,
-      "matrix_cases": ["invalid_numeric"],
-      "allowed_paths": ["returncode", "stdout", "stderr"],
+      "matrix_cases": [
+        "invalid_numeric"
+      ],
+      "allowed_paths": [
+        "returncode",
+        "stdout",
+        "stderr"
+      ],
       "comparison": "Invalid numeric tokens are rejected with option-specific diagnostics."
     },
     {
@@ -67,7 +100,12 @@
         "tilted_plane_negative"
       ],
       "case_allowed_paths": {
-        "saddle_zero_tie": ["returncode", "stdout", "stderr", "outputs.mesh.off"],
+        "saddle_zero_tie": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off"
+        ],
         "negative_isovalue": [
           "returncode",
           "stdout",
@@ -107,7 +145,11 @@
         "unknown_option",
         "output_extension_mismatch"
       ],
-      "allowed_paths": ["returncode", "stdout", "stderr"],
+      "allowed_paths": [
+        "returncode",
+        "stdout",
+        "stderr"
+      ],
       "comparison": "Generated help, usage, and extension-warning text may change."
     },
     {
@@ -125,8 +167,16 @@
           "stderr",
           "outputs.mesh.off"
         ],
-        "delaunay_reversed_bbox": ["returncode", "stdout", "stderr"],
-        "separation_conflict": ["returncode", "stdout", "stderr"]
+        "delaunay_reversed_bbox": [
+          "returncode",
+          "stdout",
+          "stderr"
+        ],
+        "separation_conflict": [
+          "returncode",
+          "stdout",
+          "stderr"
+        ]
       },
       "comparison": "Conflicting or reversed configurations become explicit errors."
     },
@@ -135,7 +185,9 @@
       "introduced_in": 5,
       "matrix_cases": [],
       "allowed_paths": [],
-      "external_cells": ["duplicate-site unit fixtures"],
+      "external_cells": [
+        "duplicate-site unit fixtures"
+      ],
       "comparison": "Canonical duplicate metadata policy replaces last-index recovery."
     },
     {
@@ -143,7 +195,9 @@
       "introduced_in": 8,
       "matrix_cases": [],
       "allowed_paths": [],
-      "external_cells": ["incomplete mapping unit fixtures"],
+      "external_cells": [
+        "incomplete mapping unit fixtures"
+      ],
       "comparison": "Incomplete topology fails without writing a mesh."
     },
     {
@@ -151,7 +205,9 @@
       "introduced_in": 8,
       "matrix_cases": [],
       "allowed_paths": [],
-      "external_cells": ["degenerate output unit fixtures"],
+      "external_cells": [
+        "degenerate output unit fixtures"
+      ],
       "comparison": "Collapsed triangles add diagnostics without suppressing output."
     },
     {
@@ -178,11 +234,41 @@
           "outputs.mesh.off.sha256",
           "outputs.mesh.off.size"
         ],
-        "rotated_direction": ["returncode", "stdout", "stderr", "outputs.mesh.off"],
-        "reflected_direction": ["returncode", "stdout", "stderr", "outputs.mesh.off"]
+        "rotated_direction": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off"
+        ],
+        "reflected_direction": [
+          "returncode",
+          "stdout",
+          "stderr",
+          "outputs.mesh.off"
+        ]
       },
       "mesh_distance": "record_only",
       "comparison": "Representable directions become spacing; unsupported orientation fails."
+    },
+    {
+      "id": "IC-012",
+      "introduced_in": 13,
+      "matrix_cases": [
+        "help",
+        "help_short",
+        "help_long",
+        "stats_json"
+      ],
+      "allowed_paths": [
+        "returncode",
+        "stdout",
+        "stderr",
+        "outputs.stats.json.sha256",
+        "outputs.stats.json.size",
+        "outputs.stats.json.json_keys"
+      ],
+      "mesh_distance": "record_only",
+      "comparison": "Additive -stats_json option: help text gains one entry; the new stats_json case emits a machine-readable statistics document whose volatile timing values are hashed in canonical (zeroed) form."
     }
   ]
 }

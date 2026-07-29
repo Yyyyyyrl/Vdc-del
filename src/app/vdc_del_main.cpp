@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -313,6 +314,27 @@ int run_application(int argc, const char *const argv[]) {
         // the detailed open/write/flush/rename context for library callers.
         std::cerr << "Error: Could not open file " << config.output_path << " for writing.\n";
         return 1;
+    }
+
+    if (!config.stats_json_path.empty()) {
+        // Counters come from the extraction result; the phase map comes from
+        // the run-owned metrics, which additionally cover Input and Output.
+        vdc::PipelineStats stats_document = extraction_result.stats;
+        stats_document.elapsed_seconds = metrics.stats().elapsed_seconds;
+        vdc::StatsJsonContext stats_context;
+        stats_context.tool = "vdc-del";
+        stats_context.input_path = config.input_path;
+        stats_context.output_path = config.output_path;
+        stats_context.isovalue = config.extraction.isovalue;
+        std::ofstream stats_stream(config.stats_json_path);
+        if (stats_stream) {
+            vdc::render_pipeline_stats_json(stats_stream, stats_document, stats_context);
+        }
+        if (!stats_stream || !stats_stream.flush()) {
+            std::cerr << "Error: Could not write statistics JSON to " << config.stats_json_path
+                      << '\n';
+            return 1;
+        }
     }
 
     if (config.terse) {

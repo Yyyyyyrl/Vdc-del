@@ -247,6 +247,25 @@ def output_records(directory: pathlib.Path) -> dict[str, Any]:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
                 record["json_keys"] = sorted(payload) if isinstance(payload, dict) else []
+                if (
+                    isinstance(payload, dict)
+                    and "schema_version" in payload
+                    and "phase_seconds" in payload
+                ):
+                    # Statistics documents carry wall-clock timings. Hash a
+                    # canonical form with the volatile values zeroed so the
+                    # determinism double-run and cross-revision comparison see
+                    # only stable content (the stdout <TIME> normalization
+                    # applied to JSON). Size is dropped for the same reason:
+                    # timing digit counts vary run to run.
+                    stable = dict(payload)
+                    stable["phase_seconds"] = {
+                        key: 0.0 for key in payload.get("phase_seconds", {})
+                    }
+                    stable["total_seconds"] = 0.0
+                    canonical = json.dumps(stable, sort_keys=True).encode("utf-8")
+                    record["sha256"] = hashlib.sha256(canonical).hexdigest()
+                    record.pop("size", None)
             except (UnicodeDecodeError, json.JSONDecodeError):
                 pass
         records[relative] = record

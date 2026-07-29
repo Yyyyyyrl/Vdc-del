@@ -615,6 +615,11 @@ template <std::size_t Count>
                    OptionCategory::Debugging),
          string_handler(&CliConfig::dump_isovertex_map)},
 
+        {make_spec("-stats_json", {}, 1, "{json}", "disabled", "non-empty path", {},
+                   "Write pipeline counters and phase timings as JSON to {json}.",
+                   OptionCategory::Diagnostics),
+         string_handler(&CliConfig::stats_json_path)},
+
         {make_spec("-help", {"-h", "--help"}, 0, "", "", "", {},
                    "Print this help message and exit successfully.", OptionCategory::General),
          boolean_handler([](CliConfig &, ParseState &) {})},

@@ -206,3 +206,61 @@ TEST_CASE("pipeline summary rendering is stable")
         "  Unresolved geometry cases: 1\n"
         "  Iso-surface vertices: 19, triangles: 42\n");
 }
+
+TEST_CASE("pipeline stats JSON rendering is deterministic and escaped")
+{
+    vdc::PipelineStats stats;
+    stats.active_cubes = 12;
+    stats.input_sites = 14;
+    stats.merged_sites = 2;
+    stats.delaunay_vertices = 18;
+    stats.delaunay_cells = 32;
+    stats.marked_facets = 21;
+    stats.cycles = 19;
+    stats.multi_cycle_vertices = 3;
+    stats.unresolved_geometry_cases = 1;
+    stats.mesh_vertices = 19;
+    stats.mesh_triangles = 42;
+    stats.elapsed_seconds[vdc::PipelinePhase::Input] = 0.5;
+    stats.elapsed_seconds[vdc::PipelinePhase::Delaunay] = 1.25;
+
+    vdc::StatsJsonContext context;
+    context.tool = "vdc-del";
+    context.input_path = "data/quoted\"name.nhdr";
+    context.output_path = "out.off";
+    context.isovalue = 70.5;
+
+    std::ostringstream output;
+    vdc::render_pipeline_stats_json(output, stats, context);
+    CHECK(
+        output.str() ==
+        "{\n"
+        "  \"schema_version\": 1,\n"
+        "  \"tool\": \"vdc-del\",\n"
+        "  \"input\": \"data/quoted\\\"name.nhdr\",\n"
+        "  \"output\": \"out.off\",\n"
+        "  \"isovalue\": 70.5,\n"
+        "  \"stats\": {\n"
+        "    \"active_cubes\": 12,\n"
+        "    \"input_sites\": 14,\n"
+        "    \"merged_sites\": 2,\n"
+        "    \"delaunay_vertices\": 18,\n"
+        "    \"delaunay_cells\": 32,\n"
+        "    \"marked_facets\": 21,\n"
+        "    \"cycles\": 19,\n"
+        "    \"multi_cycle_vertices\": 3,\n"
+        "    \"unresolved_geometry_cases\": 1,\n"
+        "    \"mesh_vertices\": 19,\n"
+        "    \"mesh_triangles\": 42\n"
+        "  },\n"
+        "  \"phase_seconds\": {\n"
+        "    \"Input\": 0.5,\n"
+        "    \"Delaunay\": 1.25\n"
+        "  },\n"
+        "  \"total_seconds\": 1.75\n"
+        "}\n");
+
+    std::ostringstream second;
+    vdc::render_pipeline_stats_json(second, stats, context);
+    CHECK(output.str() == second.str());
+}

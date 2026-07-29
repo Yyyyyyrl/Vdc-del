@@ -174,6 +174,23 @@ void render_legacy_summary_report(
     std::ostream& output,
     const PipelineStats& stats);
 
+// Run provenance attached to the machine-readable statistics document.
+struct StatsJsonContext {
+    std::string tool;
+    std::string input_path;
+    std::string output_path;
+    double isovalue = 0.0;
+};
+
+// Serializes counters, per-phase seconds, and provenance as a single JSON
+// document (schema_version 1). Phase keys use pipeline_phase_name();
+// total_seconds is the sum of the recorded phase durations. The output is
+// deterministic for identical inputs so tests can compare it verbatim.
+void render_pipeline_stats_json(
+    std::ostream& output,
+    const PipelineStats& stats,
+    const StatsJsonContext& context);
+
 } // namespace vdc
 
 #endif // VDC_PIPELINE_STATS_H

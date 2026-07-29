@@ -23,6 +23,7 @@ registering a case does not permit unrelated topology, output, or status changes
 | IC-009 | 8 | Promote missing facet assignments or isovertex mappings from partial output to fatal errors. | Incomplete-mapping fixtures | Exit becomes 1 and no mesh is written. |
 | IC-010 | 8 | Report collapsed triangles as quality diagnostics while preserving mesh generation. | Degenerate-output fixtures | Mesh remains allowed; diagnostic count may increase. |
 | IC-011 | 8 | Preserve positive axis-aligned NRRD space directions as physical spacing and reject rotated, sheared, permuted, or reflected directions that the diagonal `GridTransform` cannot represent. | `axis_aligned_directions`, `rotated_direction`, `reflected_direction` | Representable metadata keeps topology and applies the diagonal transform once; unsupported orientation exits 1. |
+| IC-012 | 13 | Add the additive `-stats_json {json}` reporting flag: after a successful run, write schema_version, provenance, all `PipelineStats` counters, and per-phase seconds as JSON. Default behavior without the flag is byte-identical. | `help`, `help_short`, `help_long`, `stats_json` | Help text gains one entry; the stats document is hashed in canonical form with timing values zeroed (JSON analogue of the stdout `<TIME>` normalization). |
 
 The extraction isovalue remains cast to `float` before scalar classification. A true-double
 classification change is explicitly deferred and is not registered by this implementation.

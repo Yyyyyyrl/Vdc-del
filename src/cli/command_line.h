@@ -65,6 +65,8 @@ struct CliConfig {
     std::string dump_multicycle_json;
     int dump_multicycle_vertex = -1;
     std::string dump_isovertex_map;
+
+    std::string stats_json_path;
 };
 
 struct OptionSpec {

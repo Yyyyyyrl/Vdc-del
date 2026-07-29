@@ -1,6 +1,7 @@
 #include "vdc/pipeline_stats.h"
 
 #include <cmath>
+#include <cstdio>
 #include <iomanip>
 #include <locale>
 #include <ostream>
@@ -513,6 +514,98 @@ void render_legacy_summary_report(
            << stats.unresolved_geometry_cases << '\n';
     output << "  Iso-surface vertices: " << stats.mesh_vertices
            << ", triangles: " << stats.mesh_triangles << '\n';
+}
+
+namespace {
+
+// Minimal JSON string escaping: quotes, backslashes, and control characters.
+std::string json_escape(const std::string& value)
+{
+    std::string escaped;
+    escaped.reserve(value.size());
+    for (const char ch : value) {
+        switch (ch) {
+        case '"':
+            escaped += "\\\"";
+            break;
+        case '\\':
+            escaped += "\\\\";
+            break;
+        case '\n':
+            escaped += "\\n";
+            break;
+        case '\r':
+            escaped += "\\r";
+            break;
+        case '\t':
+            escaped += "\\t";
+            break;
+        default:
+            if (static_cast<unsigned char>(ch) < 0x20U) {
+                char buffer[8];
+                std::snprintf(buffer, sizeof(buffer), "\\u%04x",
+                              static_cast<unsigned>(static_cast<unsigned char>(ch)));
+                escaped += buffer;
+            } else {
+                escaped += ch;
+            }
+            break;
+        }
+    }
+    return escaped;
+}
+
+// Shortest deterministic round-trip double formatting.
+std::string json_double(const double value)
+{
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%.17g", value);
+    return buffer;
+}
+
+} // namespace
+
+void render_pipeline_stats_json(
+    std::ostream& output,
+    const PipelineStats& stats,
+    const StatsJsonContext& context)
+{
+    output << "{\n";
+    output << "  \"schema_version\": 1,\n";
+    output << "  \"tool\": \"" << json_escape(context.tool) << "\",\n";
+    output << "  \"input\": \"" << json_escape(context.input_path) << "\",\n";
+    output << "  \"output\": \"" << json_escape(context.output_path) << "\",\n";
+    output << "  \"isovalue\": " << json_double(context.isovalue) << ",\n";
+    output << "  \"stats\": {\n";
+    output << "    \"active_cubes\": " << stats.active_cubes << ",\n";
+    output << "    \"input_sites\": " << stats.input_sites << ",\n";
+    output << "    \"merged_sites\": " << stats.merged_sites << ",\n";
+    output << "    \"delaunay_vertices\": " << stats.delaunay_vertices << ",\n";
+    output << "    \"delaunay_cells\": " << stats.delaunay_cells << ",\n";
+    output << "    \"marked_facets\": " << stats.marked_facets << ",\n";
+    output << "    \"cycles\": " << stats.cycles << ",\n";
+    output << "    \"multi_cycle_vertices\": " << stats.multi_cycle_vertices << ",\n";
+    output << "    \"unresolved_geometry_cases\": " << stats.unresolved_geometry_cases << ",\n";
+    output << "    \"mesh_vertices\": " << stats.mesh_vertices << ",\n";
+    output << "    \"mesh_triangles\": " << stats.mesh_triangles << "\n";
+    output << "  },\n";
+    output << "  \"phase_seconds\": {";
+    double total = 0.0;
+    bool first_phase = true;
+    for (const auto& [phase, seconds] : stats.elapsed_seconds) {
+        if (!first_phase) {
+            output << ',';
+        }
+        first_phase = false;
+        output << "\n    \"" << pipeline_phase_name(phase) << "\": " << json_double(seconds);
+        total += seconds;
+    }
+    if (!first_phase) {
+        output << "\n  ";
+    }
+    output << "},\n";
+    output << "  \"total_seconds\": " << json_double(total) << "\n";
+    output << "}\n";
 }
 
 } // namespace vdc

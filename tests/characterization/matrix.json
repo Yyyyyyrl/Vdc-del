@@ -76,6 +76,7 @@
     {"name": "facet_dump", "arguments": ["-dump_facet_example", "facet.json", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "multicycle_dump", "arguments": ["-dump_multicycle", "multicycle.json", "-dump_multicycle_vertex", "0", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "isovertex_dump", "arguments": ["-dump_isovertex_map", "isovertex.txt", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
+    {"name": "stats_json", "arguments": ["-stats_json", "stats.json", "-o", "mesh.off", "0", "{fixture}/saddle_float.nrrd"], "mesh": true},
     {"name": "delaunay_dump", "arguments": ["-out_delv", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": true},
     {"name": "delaunay_negative_bbox", "arguments": ["-out_delv", "-1 -1 -1", "6 6 6", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": false},
     {"name": "delaunay_reversed_bbox", "arguments": ["-out_delv", "6 6 6", "-1 -1 -1", "-o", "mesh.off", "2", "{fixture}/sphere_float_gzip.nrrd"], "mesh": false},

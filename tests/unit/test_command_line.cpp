@@ -498,7 +498,9 @@ TEST_CASE("explicit format remains authoritative and extension mismatches warn",
 TEST_CASE("help text is deterministic and reports strict move-cap as the default", "[unit][cli]") {
     const std::string first = vdc::cli::help_text();
     CHECK(first == vdc::cli::help_text());
-    CHECK(fnv1a(first) == 10253763909274417197ULL);
+    // Hash updated for the additive -stats_json option (IC-012).
+    CHECK(fnv1a(first) == 7492260642092754520ULL);
+    CHECK(first.find("-stats_json") != std::string::npos);
     CHECK(first.find("-move_cap_strict, -move_cap") != std::string::npos);
     CHECK(first.find("Enable strict tetrahedron-preservation gating") != std::string::npos);
     CHECK(first.find("-move_cap_relax") != std::string::npos);
