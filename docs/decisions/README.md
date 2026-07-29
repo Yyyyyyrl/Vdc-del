@@ -9,3 +9,4 @@ rather than silently editing away its trade-offs.
 | [0002](0002-cycle-topology.md) | Explicit owner-local cycle topology and assignments |
 | [0003](0003-duplicate-sites.md) | Exact deterministic Delaunay-site canonicalization |
 | [0004](0004-failure-policy.md) | Structured results, diagnostics, and application-owned exits |
+| [0005](0005-source-layout.md) | Accept the current source layout; layout is not a gate |

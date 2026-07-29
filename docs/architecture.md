@@ -58,7 +58,9 @@ without building `vdc-del`.
 | `scripts/` | Regression and benchmark automation |
 
 Some stabilized kernels retain `vdc_*` filenames while their responsibilities are extracted. File
-names are not API boundaries; target ownership and the public/internal include boundary are.
+names are not API boundaries; target ownership and the public/internal include boundary are. This
+table is the reference layout and file placement is not a gate; see
+[ADR 0005](decisions/0005-source-layout.md).
 
 ## Public boundary
 
