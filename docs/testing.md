@@ -296,3 +296,51 @@ experimental CGAL mesher remains isolated in `ci-cgal` and does not affect the d
 4. Use `vdc-meshdist` and mesh invariants to separate byte-order changes from geometric changes.
 5. If behavior was intentionally changed, add its rationale and affected cells to
    `docs/intended_changes.md` before accepting new artifacts.
+
+## Paper-experiment suite (`scripts/run_experiments.py`)
+
+Package 13 (E4/E5) replaces the ad hoc workflows behind `analysis/*.csv` with a
+reproducible driver. Every subcommand records `provenance.json` (git revision,
+exact command, tool paths) beside `results.csv`, uses `vdc-del -stats_json` for
+counters/timings and the `run_benchmarks.py` ijkmeshinfo parser for quality,
+and exits nonzero on any failure. Outputs default to
+`artifacts/experiments/<UTC stamp>-<kind>/`.
+
+```sh
+# Quality/quantity sweeps (pair_decider_sweep / sliver_flip_ablation schemas):
+python3 scripts/run_experiments.py pair-sweep \
+  --binary build-release/vdc-del --case aneurysm:30.5 \
+  --base-flags "-sep_dist 2 -sep_split 2"
+python3 scripts/run_experiments.py dihedral-ablation \
+  --binary build-release/vdc-del --case aneurysm:30.5 \
+  --base-flags "-sep_dist 2 -sep_split 2" --threshold 10
+
+# Hausdorff vs analytic level sets (torus_hausdorff schema):
+python3 scripts/run_experiments.py hausdorff-synthetic \
+  --binary build-release/vdc-del --meshdist build-release/vdc-meshdist
+
+# Hausdorff vs the trilinear interpolant via supersampled Marching Cubes
+# (realdata_hausdorff schema); requires `unu` (Teem) and tool/ijkmcube:
+python3 scripts/run_experiments.py trilinear-ref \
+  --binary build-release/vdc-del --meshdist build-release/vdc-meshdist \
+  --dataset data/volvis/fuel.nhdr --isovalue 70.5 --factor 3
+```
+
+Reproduction notes established while un-orphaning the committed `analysis/`
+tables:
+
+- The 2026-07 paper tables (`paper_regression`, `pair_decider_sweep`,
+  `sliver_flip_ablation`) were generated with the legacy separation
+  configuration **`-sep_dist 2 -sep_split 2`**; with it, the current binary
+  reproduces the `aneurysm,30.5,flip` ablation row byte-for-byte
+  (108990/215228 vertices/triangles, min/max angles 12.8366/141.119).
+- In `trilinear-ref`, ijkmcube honors NRRD spacing and `unu resample` is
+  cell-centered, so the correct reference mapping is identity scale with a
+  **-(f-1)/(2f) per-axis offset** (`identity_cell_neg`); the script
+  auto-calibrates among candidate conventions per run and records the choice
+  in provenance. With it, the orphaned `fuel,vdc_old,full` Hausdorff row
+  (3.2235 / 0.058 / 0.063) regenerates as 3.2218 / 0.053 / 0.062.
+- `vdc-meshdist -implicit sphere|torus|plane ...` measures distance to exact
+  analytic level sets (both directions: sampled mesh -> surface via closed-form
+  distance, parametric surface -> mesh via the AABB tree); calibration cases
+  live in `tests/integration/test_meshdist.py`.

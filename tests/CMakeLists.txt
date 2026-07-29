@@ -307,5 +307,35 @@ if(TARGET vdc-del)
         LABELS "characterization;local-data"
         TIMEOUT 1800
     )
+
+    # Trilinear-interpolant reference smoke (Package 13 E4): requires the
+    # system `unu` resampler and the local ijkmcube comparison binary; both
+    # are optional local tools, so the test registers only when present.
+    find_program(VDC_UNU_EXECUTABLE unu)
+    set(vdc_local_ijkmcube "${PROJECT_SOURCE_DIR}/tool/ijkmcube")
+    if(VDC_UNU_EXECUTABLE AND EXISTS "${vdc_local_ijkmcube}")
+      add_test(
+        NAME experimental.trilinear_ref_smoke
+        COMMAND
+          ${Python3_EXECUTABLE}
+          ${PROJECT_SOURCE_DIR}/scripts/run_experiments.py
+          trilinear-ref
+          --binary $<TARGET_FILE:vdc-del>
+          --meshdist $<TARGET_FILE:vdc-meshdist>
+          --unu ${VDC_UNU_EXECUTABLE}
+          --ijkmcube ${vdc_local_ijkmcube}
+          --dataset ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sphere_float_gzip.nrrd
+          --isovalue 2
+          --factor 3
+          --max-hausdorff 1.5
+          --output-dir ${CMAKE_CURRENT_BINARY_DIR}/trilinear-ref-smoke
+      )
+      set_tests_properties(
+        experimental.trilinear_ref_smoke
+        PROPERTIES
+          LABELS "experimental;local-data"
+          TIMEOUT 300
+      )
+    endif()
   endif()
 endif()
