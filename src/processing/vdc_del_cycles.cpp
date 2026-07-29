@@ -112,16 +112,43 @@ static bool facet_is_valid_for_cycle_matching(const Delaunay &dt, const FacetKey
     return true;
 }
 
-static std::vector<std::pair<FacetKey, FacetKey>>
+//! Per-edge slot describing a candidate isosurface facet around an edge.
+struct BipolarFacetSlot {
+    FacetKey key;
+    bool between_is_positive = false; // sign of the cell sector immediately after this facet
+};
+
+//! Reusable buffers for compute_edge_bipolar_matching (OPT-1). Hoisting these
+//! out of the per-edge call removes four heap allocations per processed edge.
+//! Every member is an insertion-ordered vector, so reuse cannot change any
+//! downstream ordering.
+struct EdgeMatchingScratch {
+    std::vector<Facet> ring_facets;
+    std::vector<Cell_handle> between_cells;
+    std::vector<BipolarFacetSlot> bipolar;
+    std::vector<std::pair<FacetKey, FacetKey>> pairs;
+};
+
+//! Returns a reference into scratch.pairs; valid until the next call that
+//! uses the same scratch.
+static const std::vector<std::pair<FacetKey, FacetKey>> &
 compute_edge_bipolar_matching(const Delaunay &dt, const Edge &edge, BIPOLAR_MATCH_METHOD method,
-                              const std::vector<Cell_handle> &cell_by_index) {
+                              const std::vector<Cell_handle> &cell_by_index,
+                              EdgeMatchingScratch &scratch) {
+    auto &ring_facets = scratch.ring_facets;
+    auto &between_cells = scratch.between_cells;
+    auto &bipolar = scratch.bipolar;
+    auto &pairs = scratch.pairs;
+    ring_facets.clear();
+    between_cells.clear();
+    bipolar.clear();
+    pairs.clear();
 
     Delaunay::Facet_circulator fc_start = dt.incident_facets(edge);
     if (fc_start == Delaunay::Facet_circulator()) {
-        return {};
+        return pairs;
     }
 
-    std::vector<Facet> ring_facets;
     auto fc = fc_start;
     do {
         ring_facets.push_back(*fc);
@@ -129,10 +156,10 @@ compute_edge_bipolar_matching(const Delaunay &dt, const Edge &edge, BIPOLAR_MATC
     } while (fc != fc_start);
 
     if (ring_facets.empty()) {
-        return {};
+        return pairs;
     }
 
-    std::vector<Cell_handle> between_cells(ring_facets.size());
+    between_cells.resize(ring_facets.size());
     for (size_t i = 0; i < ring_facets.size(); ++i) {
         const Facet &curr = ring_facets[i];
         const Facet &next = ring_facets[(i + 1) % ring_facets.size()];
@@ -140,16 +167,10 @@ compute_edge_bipolar_matching(const Delaunay &dt, const Edge &edge, BIPOLAR_MATC
 
         // Require a fully finite ring; otherwise matching is ambiguous/incomplete.
         if (dt.is_infinite(between_cells[i])) {
-            return {};
+            return pairs;
         }
     }
 
-    struct BipolarFacetSlot {
-        FacetKey key;
-        bool between_is_positive = false; // sign of the cell sector immediately after this facet
-    };
-
-    std::vector<BipolarFacetSlot> bipolar;
     bipolar.reserve(ring_facets.size());
 
     for (size_t i = 0; i < ring_facets.size(); ++i) {
@@ -167,7 +188,7 @@ compute_edge_bipolar_matching(const Delaunay &dt, const Edge &edge, BIPOLAR_MATC
     }
 
     if (bipolar.size() < 2 || (bipolar.size() % 2 != 0)) {
-        return {};
+        return pairs;
     }
 
     bool desired_between_positive = false;
@@ -186,7 +207,7 @@ compute_edge_bipolar_matching(const Delaunay &dt, const Edge &edge, BIPOLAR_MATC
         desired_between_positive = bipolar[0].between_is_positive;
         break;
     default:
-        return {};
+        return pairs;
     }
 
     size_t start = 0;
@@ -200,11 +221,10 @@ compute_edge_bipolar_matching(const Delaunay &dt, const Edge &edge, BIPOLAR_MATC
             }
         }
         if (!found) {
-            return {};
+            return pairs;
         }
     }
 
-    std::vector<std::pair<FacetKey, FacetKey>> pairs;
     pairs.reserve(bipolar.size() / 2);
     for (size_t k = 0; k < bipolar.size(); k += 2) {
         const FacetKey &a = bipolar[(start + k) % bipolar.size()].key;
@@ -349,12 +369,36 @@ struct DirectedCycleInputScratch {
     }
 };
 
+//! Reusable buffers for the repair-path cycle rebuild (OPT-1). One instance
+//! lives per modify-cycles pass and is threaded through every
+//! rebuild_repair_cycles_for_vertex call. Only order-insensitive containers
+//! are pooled: each member is either an insertion-ordered vector or a
+//! lookup-only hash map whose iteration order is never observed, so reuse
+//! cannot change cycle ordering. The order-sensitive neighbor_to_facets map
+//! is deliberately NOT pooled — see collect_repair_vertex_cycle_input.
+struct RepairCycleScratch {
+    DirectedCycleInputScratch directed;
+    EdgeMatchingScratch edge;
+    std::vector<Edge> incident_edges;
+    std::unordered_map<vdc::cycles::FacetKey, std::size_t, vdc::cycles::FacetKeyHash>
+        facet_to_index;
+    std::unordered_map<int, Edge> neighbor_edges;
+    std::vector<std::vector<std::size_t>> adjacency;
+    std::vector<bool> visited;
+    std::vector<std::size_t> component;
+    std::vector<std::size_t> stack;
+    std::vector<vdc::cycles::VertexCycleInput> owner_input;
+};
+
 static DirectedFacetMatchingMap
 build_directed_facet_matching(const Delaunay &dt, const std::vector<Cell_handle> &cell_by_index,
                               const EdgeMatchingStateMap &matching) {
     DirectedFacetMatchingMap facet_matching;
     std::unordered_set<EdgeKey, EdgeKeyHash> processed_edges;
+    // Membership-only set: reserve avoids rehashing across ~8 edges/vertex.
+    processed_edges.reserve(static_cast<std::size_t>(dt.number_of_vertices()) * 8U);
     std::vector<Edge> incident_edges;
+    EdgeMatchingScratch edge_scratch;
 
     for (auto vertex = dt.finite_vertices_begin(); vertex != dt.finite_vertices_end(); ++vertex) {
         if (!vertex->info().active || vertex->info().is_dummy()) {
@@ -384,7 +428,8 @@ build_directed_facet_matching(const Delaunay &dt, const std::vector<Cell_handle>
             if (state != matching.end()) {
                 method = state->second.method;
             }
-            const auto pairs = compute_edge_bipolar_matching(dt, edge, method, cell_by_index);
+            const auto &pairs =
+                compute_edge_bipolar_matching(dt, edge, method, cell_by_index, edge_scratch);
             for (const auto &[first_facet, second_facet] : pairs) {
                 Cell_handle first_cell = lookup_cell(cell_by_index, first_facet.cell_index);
                 Cell_handle second_cell = lookup_cell(cell_by_index, second_facet.cell_index);
@@ -490,9 +535,11 @@ collect_directed_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
 static vdc::Result<vdc::cycles::VertexCycleInput>
 collect_repair_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
                                   const std::vector<Cell_handle> &cell_by_index,
-                                  const EdgeMatchingStateMap &matching) {
-    DirectedCycleInputScratch scratch;
-    auto base = collect_directed_vertex_cycle_input(dt, owner, DirectedFacetMatchingMap{}, scratch);
+                                  const EdgeMatchingStateMap &matching,
+                                  RepairCycleScratch &scratch) {
+    static const DirectedFacetMatchingMap kEmptyFacetMatching;
+    auto base =
+        collect_directed_vertex_cycle_input(dt, owner, kEmptyFacetMatching, scratch.directed);
     if (!base) {
         return base.error();
     }
@@ -500,13 +547,17 @@ collect_repair_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
     input.ordered_links.clear();
 
     const std::size_t facet_count = input.facets.size();
-    std::unordered_map<vdc::cycles::FacetKey, std::size_t, vdc::cycles::FacetKeyHash>
-        facet_to_index;
+    auto &facet_to_index = scratch.facet_to_index; // lookup-only: reuse is order-safe
+    facet_to_index.clear();
     facet_to_index.reserve(facet_count);
     for (std::size_t index = 0; index < facet_count; ++index) {
         facet_to_index.emplace(input.facets[index].facet, index);
     }
 
+    // Iterated below when building adjacency: its iteration order feeds the
+    // component walk and therefore cycle ordering. Keep it freshly constructed
+    // per call (no pooling, no reserve) so the bucket layout — and the output
+    // ordering — stay bitwise-identical to the pre-OPT-1 behavior.
     std::unordered_map<int, std::vector<std::size_t>> neighbor_to_facets;
     for (std::size_t index = 0; index < facet_count; ++index) {
         const auto facet = input.facets[index].facet;
@@ -527,9 +578,11 @@ collect_repair_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
         }
     }
 
-    std::vector<Edge> incident_edges;
+    auto &incident_edges = scratch.incident_edges;
+    incident_edges.clear();
     dt.incident_edges(owner, std::back_inserter(incident_edges));
-    std::unordered_map<int, Edge> neighbor_edges;
+    auto &neighbor_edges = scratch.neighbor_edges; // lookup-only: reuse is order-safe
+    neighbor_edges.clear();
     for (const Edge &edge : incident_edges) {
         Vertex_handle first = edge.first->vertex(edge.second);
         Vertex_handle second = edge.first->vertex(edge.third);
@@ -540,7 +593,13 @@ collect_repair_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
         neighbor_edges[neighbor->info().metadata.id.legacy_value()] = edge;
     }
 
-    std::vector<std::vector<std::size_t>> adjacency(facet_count);
+    auto &adjacency = scratch.adjacency;
+    if (adjacency.size() < facet_count) {
+        adjacency.resize(facet_count);
+    }
+    for (std::size_t index = 0; index < facet_count; ++index) {
+        adjacency[index].clear();
+    }
     for (const auto &[neighbor_index, facet_indices] : neighbor_to_facets) {
         if (facet_indices.size() < 2U) {
             continue;
@@ -562,13 +621,18 @@ collect_repair_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
         if (edge == neighbor_edges.end()) {
             continue;
         }
-        const auto pairs = compute_edge_bipolar_matching(dt, edge->second, method, cell_by_index);
-        const std::unordered_set<std::size_t> group(facet_indices.begin(), facet_indices.end());
+        const auto &pairs =
+            compute_edge_bipolar_matching(dt, edge->second, method, cell_by_index, scratch.edge);
+        // Membership test over a handful of shared facets: a linear scan beats
+        // building a per-neighbor unordered_set and is order-free.
         for (const auto &[first_legacy, second_legacy] : pairs) {
             const auto first = facet_to_index.find(explicit_facet_key(first_legacy));
             const auto second = facet_to_index.find(explicit_facet_key(second_legacy));
             if (first == facet_to_index.end() || second == facet_to_index.end() ||
-                group.count(first->second) == 0U || group.count(second->second) == 0U) {
+                std::find(facet_indices.begin(), facet_indices.end(), first->second) ==
+                    facet_indices.end() ||
+                std::find(facet_indices.begin(), facet_indices.end(), second->second) ==
+                    facet_indices.end()) {
                 continue;
             }
             adjacency[first->second].push_back(second->second);
@@ -576,14 +640,18 @@ collect_repair_vertex_cycle_input(const Delaunay &dt, Vertex_handle owner,
         }
     }
 
-    std::vector<bool> visited(facet_count, false);
+    auto &visited = scratch.visited;
+    visited.assign(facet_count, false);
+    auto &component = scratch.component;
+    auto &stack = scratch.stack;
     std::size_t rank = 0;
     for (std::size_t seed = 0; seed < facet_count; ++seed) {
         if (visited[seed]) {
             continue;
         }
-        std::vector<std::size_t> component;
-        std::vector<std::size_t> stack{seed};
+        component.clear();
+        stack.clear();
+        stack.push_back(seed);
         bool component_closed = true;
         bool component_branched = false;
         while (!stack.empty()) {
@@ -688,16 +756,17 @@ static void flip_edge_matching(EdgeMatchingState &state) {
 
 static vdc::Result<bool> rebuild_repair_cycles_for_vertex(
     const Delaunay &dt, Vertex_handle owner, const std::vector<Cell_handle> &cell_by_index,
-    const EdgeMatchingStateMap &matching, vdc::cycles::CycleTopology &topology) {
+    const EdgeMatchingStateMap &matching, vdc::cycles::CycleTopology &topology,
+    RepairCycleScratch &scratch) {
     if (!owner->info().active || owner->info().is_dummy()) {
         return true;
     }
-    auto input = collect_repair_vertex_cycle_input(dt, owner, cell_by_index, matching);
+    auto input = collect_repair_vertex_cycle_input(dt, owner, cell_by_index, matching, scratch);
     if (!input) {
         return input.error();
     }
-    std::vector<vdc::cycles::VertexCycleInput> owner_input;
-    owner_input.reserve(1U);
+    auto &owner_input = scratch.owner_input;
+    owner_input.clear();
     owner_input.push_back(std::move(input).value());
     auto rebuilt = vdc::cycles::build_cycle_topology(owner_input);
     if (!rebuilt) {
@@ -840,6 +909,8 @@ find_cycle_pair_conflicts(const Delaunay &dt, const std::vector<Edge> &ambiguous
                           const EdgeMatchingStateMap &edge_matching_states,
                           const vdc::cycles::CycleTopology &topology) {
     CyclePairConflictScan scan;
+    EdgeMatchingScratch edge_scratch;
+    std::vector<std::pair<int, int>> seen_cycle_pairs;
     for (const Edge &edge : ambiguous_edges) {
         Vertex_handle first_owner = edge.first->vertex(edge.second);
         Vertex_handle second_owner = edge.first->vertex(edge.third);
@@ -860,7 +931,8 @@ find_cycle_pair_conflicts(const Delaunay &dt, const std::vector<Edge> &ambiguous
         const BIPOLAR_MATCH_METHOD method = state == edge_matching_states.end()
                                                 ? BIPOLAR_MATCH_METHOD::SEP_NEG
                                                 : state->second.method;
-        const auto pairs = compute_edge_bipolar_matching(dt, edge, method, cell_by_index);
+        const auto &pairs =
+            compute_edge_bipolar_matching(dt, edge, method, cell_by_index, edge_scratch);
         if (pairs.size() < 2U) {
             continue;
         }
@@ -876,7 +948,7 @@ find_cycle_pair_conflicts(const Delaunay &dt, const std::vector<Edge> &ambiguous
         };
 
         bool duplicate = false;
-        std::vector<std::pair<int, int>> seen_cycle_pairs;
+        seen_cycle_pairs.clear();
         seen_cycle_pairs.reserve(pairs.size());
         for (const auto &[first_facet, second_facet] : pairs) {
             int first_cycle = cycle_on_facet(first_owner, first_facet);
@@ -988,6 +1060,7 @@ modify_cycles_pass(Delaunay &dt, vdc::cycles::CycleTopology &topology,
                                   static_cast<std::size_t>(std::numeric_limits<int>::max())));
 
     const std::vector<Cell_handle> cell_by_index = vdc::delaunay::build_cell_index(dt);
+    RepairCycleScratch repair_scratch;
 
     // Store only edges whose matching has been modified; all other edges implicitly use SEP_NEG.
     // When a pairing decider provided initial methods, seed the map with them so
@@ -1027,8 +1100,8 @@ modify_cycles_pass(Delaunay &dt, vdc::cycles::CycleTopology &topology,
             if (!vertex->info().active || vertex->info().is_dummy()) {
                 continue;
             }
-            auto recomputed = rebuild_repair_cycles_for_vertex(dt, vertex, cell_by_index,
-                                                               edge_matching_states, topology);
+            auto recomputed = rebuild_repair_cycles_for_vertex(
+                dt, vertex, cell_by_index, edge_matching_states, topology, repair_scratch);
             if (!recomputed) {
                 return recomputed.error();
             }
@@ -1184,8 +1257,8 @@ modify_cycles_pass(Delaunay &dt, vdc::cycles::CycleTopology &topology,
                                  dirty_vertices.end());
 
             for (Vertex_handle vh : dirty_vertices) {
-                auto recomputed = rebuild_repair_cycles_for_vertex(dt, vh, cell_by_index,
-                                                                   edge_matching_states, topology);
+                auto recomputed = rebuild_repair_cycles_for_vertex(
+                    dt, vh, cell_by_index, edge_matching_states, topology, repair_scratch);
                 if (!recomputed) {
                     return recomputed.error();
                 }
