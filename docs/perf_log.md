@@ -75,6 +75,14 @@ review's OPT-2 entry was written against:
 | 2026-07-29 | 790cde6 | OPT-12: rolling two-slab sample-sign precompute in `find_active_cubes` (`vdc_grid.cpp`) | engine 100.5 default | 5.204 s → 5.111 s (−1.80 %) | Active cubes 0.1468 s → 0.0532 s (**−63.76 %**) | G1 25/25 · G2 bitwise 7/7 configs · G3 ASan/UBSan clean incl. real-data aneurysm, sanitized mesh byte-identical · G4 5/5 pairwise · G5 flat | **ACCEPTED** |
 | 2026-07-29 | 790cde6 | OPT-12 (same change) | aneurysm 30.5 default | 3.469 s → 3.252 s (**−6.26 %**) | Active cubes 0.2337 s → 0.0445 s (**−80.96 %**) | same | **ACCEPTED** |
 
+Cumulative effect of OPT-2, OPT-8+9 and OPT-12 (interleaved, median of 5, both
+sides measured through `-stats_json`): engine **5.765 s → 5.182 s (−10.1 %)**,
+aneurysm **3.811 s → 3.298 s (−13.5 %)**, against `985ed38`. Comparing to the frozen
+pre-refactor oracle gives roughly −22 % and −20 %, but treat those as approximate:
+the oracle reports `[TIMING] Total` (6.6 s on engine) separately from
+`Total Processing Time` (8.6 s), and neither is defined identically to the
+`total_seconds` used here.
+
 OPT-12 finding (2026-07-29) — **a transient allocation can cost more than the phase
 it speeds up:**
 
