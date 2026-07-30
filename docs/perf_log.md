@@ -69,3 +69,33 @@ review's OPT-2 entry was written against:
   88 ms of the aneurysm run.
 - Raw interleaved timings and the pre-change binaries are under
   `artifacts/perf/20260729-opt2/`.
+
+## Deferred: OPT-2b, bounding the validation escalation
+
+Status: **deferred 2026-07-29, awaiting a decision.** Not scheduled; recorded here
+so the analysis is not repeated.
+
+`make_resolution_result` scans every active owner whenever `statistics.had_unresolved`
+is set, instead of the multi-cycle owners it scans otherwise
+([cycle_positioning.cpp](../src/cycles/cycle_positioning.cpp), the
+`sorted_active_owners(dt)` branch). The comment explains the intent: a recorded
+unresolved attempt may have come from a targeted single-cycle boundary fan, so the
+scan widens to be safe. It is a blunt stand-in for "scan the owners that were
+actually attempted", because only a bool and a count are kept, not the owner set.
+
+Why it matters: on `aneurysm 30.5` at default settings the flag is set
+(`unresolved_geometry_cases` = 368), so the scan covers ~292 K owners rather than
+3 460 — 85× the intended surface. `engine 100.5` reports 0 and never escalates.
+
+Why it was not done under OPT-2: narrowing the scan to
+`multi_cycle_vertices ∪ attempted_owners` is **not** behavior-preserving. A
+single-cycle owner that self-intersects but was never attempted is reported today
+and would not be reported after the change. Whether such an owner can exist is not
+proven either way; the corpus is evidence, not a proof.
+
+What it would take: record the attempted-owner set during the resolution passes;
+register the narrowed diagnostic surface in `docs/intended_changes.md`; re-bless the
+characterization goldens; and gate on quality invariants rather than bitwise output.
+The recoverable ceiling is the remainder of `check_self_intersection`, roughly 88 ms
+of the aneurysm run — worth having, but it trades a quality diagnostic for runtime,
+and diagnostics were deliberately kept as diagnostics.
