@@ -14,6 +14,8 @@ single-threaded. Re-baseline all comparisons when the machine or toolchain chang
 |---|---|---|---|---|---|---|---|
 | 2026-07-19 | e0ec5c0 | OPT-1: scratch reuse in cycle build/repair (`vdc_del_cycles.cpp`: `EdgeMatchingScratch`, `RepairCycleScratch`, linear-scan group test) | engine 100.5 default | 7.03 s → 5.58 s (−21 %) | CycleDetection 3.67 s → 2.54 s (−31 %) | G1 22/22 · G2 bitwise 7/7 configs · G3 ASan/UBSan clean + identical outputs · G4 pass | **ACCEPTED** |
 | 2026-07-19 | e0ec5c0 | OPT-1 (same change) | aneurysm 30.5 default | 4.63 s → 3.67 s (−21 %) | CycleDetection 2.00 s → 1.31 s (−35 %) | same | **ACCEPTED** |
+| 2026-07-29 | 985ed38 | OPT-2 (partial): flat reusable `SelfIntersectionScratch` in `check_self_intersection`, cross-cycle `Bbox_3` prefilter, pointer-based shared-vertex search in the triangle predicate | aneurysm 30.5 default | 3.629 s → 3.617 s (−0.33 %) | Cycle positioning 0.3421 s → 0.3314 s (**−3.12 %**) | G1 25/25 · G2 bitwise 7/7 configs + stats-JSON counters equal · G3 ASan/UBSan clean incl. real-data aneurysm, sanitized mesh byte-identical · G4 pass · G5 −0.02 % | **ACCEPTED (partial)** — target missed |
+| 2026-07-29 | 985ed38 | OPT-2 (same change) | engine 100.5 default | 5.530 s → 5.531 s (+0.01 %) | Cycle positioning 0.1883 s → 0.1894 s (+0.56 %, within noise) | same | **ACCEPTED (partial)** — no effect expected |
 
 Notes:
 
@@ -34,3 +36,36 @@ Notes:
 - G2 corpus for OPT-1: fuel/engine/aneurysm defaults, `engine -max_sep 1.5`,
   `fuel -max_sep 1.5 -pair_decider`, `engine -no_modcyc`, `aneurysm -no_modcyc`
   — all byte-identical to the pre-change binary.
+
+OPT-2 findings (2026-07-29), recorded because they correct the cost model the
+review's OPT-2 entry was written against:
+
+- **The escalation is not a latent cliff; it fires on aneurysm at default
+  settings.** `unresolved_geometry_cases` is 368 there, so `had_unresolved` is
+  true and the final scan runs over every active owner (~292 K) instead of the
+  3 460 multi-cycle owners — 85× the intended surface. engine reports 0, which is
+  why engine shows neither the regression nor any benefit.
+- **A bounding-box prefilter cannot help within a cycle.** Every triangle of one
+  cycle carries the owner's cycle isovertex as its apex, so any two of them share
+  a vertex, their boxes always overlap, and the predicate never reaches the
+  expensive disjoint-triangle branch. The prefilter is therefore applied to
+  cross-cycle pairs only.
+- **Most predicate time was neither geometry nor allocation.** In a 1 ms `sample`
+  of aneurysm, `triangles_have_nontrivial_intersection` held 64 samples while the
+  geometry it dispatches to held 16 and `do_intersect` held 1; the remainder was
+  the per-pair shared-vertex search materializing six points. `vertex()` returns a
+  const reference, so that search now runs on pointers.
+- **Measure interleaved.** Running all baseline repetitions and then all candidate
+  repetitions produced two false readings here — a −20 % "win" on Cycle repair and
+  a −5.9 % "win" on aneurysm total, the latter with every untouched phase
+  improving 5-9 %. Interleaving pre/post within each repetition removed both.
+  Judge a delta by pairwise wins and distribution separation, not the medians
+  alone: the accepted −3.12 % is 5/5 pairwise with max(post) < min(pre).
+- **What remains in OPT-2 is not order-preserving.** Bounding the escalation to
+  the owners that were actually attempted would drop diagnostics for any
+  never-attempted single-cycle owner that self-intersects, so it changes the
+  diagnostic surface and needs a registered intended change plus a re-bless. The
+  ceiling it would recover is the rest of `check_self_intersection`, roughly
+  88 ms of the aneurysm run.
+- Raw interleaved timings and the pre-change binaries are under
+  `artifacts/perf/20260729-opt2/`.

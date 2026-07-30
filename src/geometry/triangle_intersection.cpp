@@ -66,15 +66,18 @@ bool triangles_have_nontrivial_intersection(
     TriangleIntersectionTrace* trace_out)
 {
     TriangleIntersectionTrace trace;
-    const std::array<Point3, 3> first_vertices = {
-        first.vertex(0), first.vertex(1), first.vertex(2)};
-    const std::array<Point3, 3> second_vertices = {
-        second.vertex(0), second.vertex(1), second.vertex(2)};
+    // vertex() hands back a const reference, so the shared-vertex search runs on
+    // pointers: materializing the six points costs 144 bytes of copying for every
+    // candidate pair, and this search precedes every other test.
+    const std::array<const Point3*, 3> first_vertices = {
+        &first.vertex(0), &first.vertex(1), &first.vertex(2)};
+    const std::array<const Point3*, 3> second_vertices = {
+        &second.vertex(0), &second.vertex(1), &second.vertex(2)};
 
-    Point3 shared_point = first_vertices[0];
-    for (const Point3& first_point : first_vertices) {
-        for (const Point3& second_point : second_vertices) {
-            if (first_point == second_point) {
+    const Point3* shared_point = first_vertices[0];
+    for (const Point3* first_point : first_vertices) {
+        for (const Point3* second_point : second_vertices) {
+            if (*first_point == *second_point) {
                 if (trace.shared_count == 0) {
                     shared_point = first_point;
                 }
@@ -86,7 +89,7 @@ bool triangles_have_nontrivial_intersection(
             break;
         }
     }
-    trace.shared_point = shared_point;
+    trace.shared_point = *shared_point;
 
     if (trace.shared_count == 0) {
         const bool intersects = CGAL::do_intersect(first, second);
@@ -111,14 +114,14 @@ bool triangles_have_nontrivial_intersection(
     std::array<Point3, 2> second_other;
     int first_count = 0;
     int second_count = 0;
-    for (const Point3& point : first_vertices) {
-        if (point != shared_point && first_count < 2) {
-            first_other[static_cast<std::size_t>(first_count++)] = point;
+    for (const Point3* point : first_vertices) {
+        if (*point != *shared_point && first_count < 2) {
+            first_other[static_cast<std::size_t>(first_count++)] = *point;
         }
     }
-    for (const Point3& point : second_vertices) {
-        if (point != shared_point && second_count < 2) {
-            second_other[static_cast<std::size_t>(second_count++)] = point;
+    for (const Point3* point : second_vertices) {
+        if (*point != *shared_point && second_count < 2) {
+            second_other[static_cast<std::size_t>(second_count++)] = *point;
         }
     }
     if (first_count != 2 || second_count != 2) {
@@ -134,7 +137,7 @@ bool triangles_have_nontrivial_intersection(
     const Point3& d = second_other[1];
 
     const bool intersects = shared_vertex_triangles_have_nontrivial_intersection(
-        shared_point, a, b, c, d);
+        *shared_point, a, b, c, d);
     if (intersects) {
         trace.kind = TriangleIntersectionKind::SharedVertexT1OppositeSegment;
     }

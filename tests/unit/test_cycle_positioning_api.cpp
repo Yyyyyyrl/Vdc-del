@@ -1,4 +1,5 @@
 #include "cycles/cycle_positioning.h"
+#include "cycles/cycle_validation.h"
 #include "vdc_debug.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -302,4 +303,80 @@ TEST_CASE("cycle trace recorder forwards downstream observation interest") {
     trace.vertex_index = 29;
     recorder.record_move_cap_trace(trace);
     CHECK(downstream.move_cap_traces == 1);
+}
+
+TEST_CASE("self-intersection scratch reuse matches fresh buffers") {
+    TetraFixture fixture;
+    CycleTopology topology = fixture.two_cycle_topology();
+
+    // Neighbours need a cycle and a position of their own. Without them
+    // collect_cycle_triangles() emits nothing and the triangle-pair loops - the
+    // code the reusable arena actually feeds - are never reached. The existing
+    // forced-site case returns through the coincident-position check instead.
+    for (auto vertex = fixture.triangulation.finite_vertices_begin();
+         vertex != fixture.triangulation.finite_vertices_end(); ++vertex) {
+        const vdc::Vertex_handle handle = vertex;
+        if (handle == fixture.owner) {
+            continue;
+        }
+        topology.cycles_by_vertex.emplace(handle->info().metadata.id,
+                                          std::vector<Cycle>{Cycle{CycleId{0},
+                                                                   handle->info().metadata.id,
+                                                                   {},
+                                                                   CycleClosure::Closed}});
+        handle->info().cycle_isovertices = {vdc::Point(handle->point().x() * 0.5,
+                                                       handle->point().y() * 0.5,
+                                                       handle->point().z() * 0.5)};
+    }
+
+    const std::vector<vdc::Cell_handle> cell_by_index{fixture.cell};
+    const CycleTopology single_cycle = fixture.one_cycle_topology(true);
+
+    fixture.owner->info().cycle_isovertices = {vdc::Point(0.20, 0.20, 0.20),
+                                               vdc::Point(0.30, 0.10, 0.15)};
+    REQUIRE_FALSE(vdc::cycles::collect_cycle_triangles(fixture.triangulation, topology,
+                                                       fixture.owner, 0,
+                                                       fixture.owner->info().cycle_isovertices[0],
+                                                       cell_by_index)
+                      .empty());
+
+    const std::array<std::pair<vdc::Point, vdc::Point>, 5> configurations{
+        std::pair{vdc::Point(0.20, 0.20, 0.20), vdc::Point(0.30, 0.10, 0.15)},
+        std::pair{vdc::Point(0.05, 0.05, 0.05), vdc::Point(0.90, 0.05, 0.05)},
+        std::pair{vdc::Point(0.40, 0.40, 0.10), vdc::Point(0.10, 0.40, 0.40)},
+        std::pair{vdc::Point(0.25, 0.25, 0.25), vdc::Point(0.26, 0.24, 0.25)},
+        std::pair{vdc::Point(0.60, 0.10, 0.10), vdc::Point(0.10, 0.10, 0.60)},
+    };
+
+    // One arena walks the whole sequence, including a single-cycle owner in the
+    // middle so the per-cycle offsets shrink and grow between calls.
+    vdc::cycles::SelfIntersectionScratch shared;
+    int intersecting = 0;
+    for (const auto &configuration : configurations) {
+        fixture.owner->info().cycle_isovertices = {configuration.first, configuration.second};
+        REQUIRE(configuration.first != configuration.second);
+
+        const bool fresh = vdc::cycles::check_self_intersection(
+            fixture.owner, fixture.owner->info().cycle_isovertices, fixture.triangulation, topology,
+            cell_by_index, false);
+        const bool reused = vdc::cycles::check_self_intersection(
+            fixture.owner, fixture.owner->info().cycle_isovertices, fixture.triangulation, topology,
+            cell_by_index, false, nullptr, nullptr, &shared);
+        CHECK(fresh == reused);
+        intersecting += fresh ? 1 : 0;
+
+        const std::vector<vdc::Point> one_position{configuration.first};
+        fixture.owner->info().cycle_isovertices = one_position;
+        const bool single_fresh = vdc::cycles::check_self_intersection(
+            fixture.owner, one_position, fixture.triangulation, single_cycle, cell_by_index, false);
+        const bool single_reused = vdc::cycles::check_self_intersection(
+            fixture.owner, one_position, fixture.triangulation, single_cycle, cell_by_index, false,
+            nullptr, nullptr, &shared);
+        CHECK(single_fresh == single_reused);
+    }
+
+    // Both outcomes have to occur, otherwise the comparisons above degenerate into
+    // "false equals false" and stop covering the intersecting path.
+    CHECK(intersecting > 0);
+    CHECK(intersecting < static_cast<int>(configurations.size()));
 }

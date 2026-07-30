@@ -303,10 +303,15 @@ collect_and_validate_cycle_positions(const Delaunay &dt, const vdc::cycles::Cycl
                                 validation_owners.end());
     }
 
+    // One arena for the whole scan: the owners are checked in sequence and each one
+    // previously allocated a vector per cycle. Reuse keeps the capacity instead.
+    vdc::cycles::SelfIntersectionScratch validation_scratch;
+
     for (Vertex_handle owner : validation_owners) {
         const auto &owner_positions = owner->info().cycle_isovertices;
         if (!vdc::cycles::check_self_intersection(owner, owner_positions, dt, topology,
-                                                  cell_by_index, false)) {
+                                                  cell_by_index, false, nullptr, nullptr,
+                                                  &validation_scratch)) {
             continue;
         }
 

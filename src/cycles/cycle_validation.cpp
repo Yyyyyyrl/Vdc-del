@@ -40,22 +40,23 @@ using vdc::geometry::triangles_have_nontrivial_intersection;
     return cycle == nullptr ? -1 : cycle->id.legacy_value();
 }
 
-} // namespace
-
-std::vector<Triangle_3> collect_cycle_triangles(const Delaunay &dt, const CycleTopology &topology,
-                                                Vertex_handle vertex, const int cycle_index,
-                                                const Point &cycle_isovertex,
-                                                const std::vector<Cell_handle> &cell_by_index) {
+//! Append one cycle's triangles to @p triangles, preserving facet order.
+//!
+//! Shared by the owning-vector entry point and by the scratch arena so that both
+//! produce the same triangles in the same order.
+void append_cycle_triangles(std::vector<Triangle_3> &triangles, const Delaunay &dt,
+                            const CycleTopology &topology, Vertex_handle vertex,
+                            const int cycle_index, const Point &cycle_isovertex,
+                            const std::vector<Cell_handle> &cell_by_index) {
     (void)dt;
-    std::vector<Triangle_3> triangles;
     const auto *cycles = topology.cycles(vertex->info().metadata.id);
 
     if (cycles == nullptr || cycle_index < 0 || cycle_index >= static_cast<int>(cycles->size())) {
-        return triangles;
+        return;
     }
 
     const auto &cycle_facets = (*cycles)[static_cast<std::size_t>(cycle_index)].facets;
-    triangles.reserve(cycle_facets.size());
+    triangles.reserve(triangles.size() + cycle_facets.size());
 
     for (const FacetKey facet : cycle_facets) {
         const int cell_index = facet.cell.legacy_value();
@@ -108,7 +109,36 @@ std::vector<Triangle_3> collect_cycle_triangles(const Delaunay &dt, const CycleT
             triangles.emplace_back(p1, p2, p3);
         }
     }
+}
 
+//! Refill @p scratch with every cycle's triangles for one owner.
+//!
+//! Buffers keep their capacity between owners; @c cycle_begin delimits the cycles.
+void collect_owner_triangles(SelfIntersectionScratch &scratch, const Delaunay &dt,
+                             const CycleTopology &topology, Vertex_handle vertex,
+                             const std::vector<Point> &cycle_isovertices,
+                             const std::size_t num_cycles,
+                             const std::vector<Cell_handle> &cell_by_index) {
+    scratch.triangles.clear();
+    scratch.cycle_begin.clear();
+    scratch.cycle_begin.reserve(num_cycles + 1U);
+    scratch.cycle_begin.push_back(0U);
+    for (std::size_t cycle = 0; cycle < num_cycles; ++cycle) {
+        append_cycle_triangles(scratch.triangles, dt, topology, vertex, static_cast<int>(cycle),
+                               cycle_isovertices[cycle], cell_by_index);
+        scratch.cycle_begin.push_back(scratch.triangles.size());
+    }
+}
+
+} // namespace
+
+std::vector<Triangle_3> collect_cycle_triangles(const Delaunay &dt, const CycleTopology &topology,
+                                                Vertex_handle vertex, const int cycle_index,
+                                                const Point &cycle_isovertex,
+                                                const std::vector<Cell_handle> &cell_by_index) {
+    std::vector<Triangle_3> triangles;
+    append_cycle_triangles(triangles, dt, topology, vertex, cycle_index, cycle_isovertex,
+                           cell_by_index);
     return triangles;
 }
 
@@ -190,7 +220,7 @@ bool check_self_intersection(Vertex_handle vertex, const std::vector<Point> &cyc
                              const Delaunay &dt, const CycleTopology &topology,
                              const std::vector<Cell_handle> &cell_by_index,
                              const bool enable_debug_trace, vdc::DiagnosticSink *debug_sink,
-                             CycleResolutionObserver *observer) {
+                             CycleResolutionObserver *observer, SelfIntersectionScratch *scratch) {
     const int vertex_index = vertex->info().metadata.id.legacy_value();
     const bool trace_details = enable_debug_trace && observer != nullptr &&
                                observer->traces_vertex(vertex_index) &&
@@ -232,16 +262,16 @@ bool check_self_intersection(Vertex_handle vertex, const std::vector<Point> &cyc
         return false;
     }
 
-    std::vector<std::vector<Triangle_3>> cycle_triangles(num_cycles);
-    for (std::size_t cycle = 0; cycle < num_cycles; ++cycle) {
-        cycle_triangles[cycle] = collect_cycle_triangles(
-            dt, topology, vertex, static_cast<int>(cycle), cycle_isovertices[cycle], cell_by_index);
-    }
+    SelfIntersectionScratch owned_scratch;
+    SelfIntersectionScratch &arena = scratch != nullptr ? *scratch : owned_scratch;
+    collect_owner_triangles(arena, dt, topology, vertex, cycle_isovertices, num_cycles,
+                            cell_by_index);
+    const std::vector<Triangle_3> &triangles = arena.triangles;
 
     for (std::size_t cycle = 0; cycle < num_cycles; ++cycle) {
-        const auto &triangles = cycle_triangles[cycle];
-        for (std::size_t first = 0; first < triangles.size(); ++first) {
-            for (std::size_t second = first + 1; second < triangles.size(); ++second) {
+        const std::size_t cycle_end = arena.cycle_begin[cycle + 1U];
+        for (std::size_t first = arena.cycle_begin[cycle]; first < cycle_end; ++first) {
+            for (std::size_t second = first + 1; second < cycle_end; ++second) {
                 TriIntersectionTrace trace;
                 TriIntersectionTrace *trace_out = (trace_details || log_within) ? &trace : nullptr;
                 if (triangles_have_nontrivial_intersection(triangles[first], triangles[second],
@@ -252,12 +282,36 @@ bool check_self_intersection(Vertex_handle vertex, const std::vector<Point> &cyc
         }
     }
 
+    if (num_cycles < 2U) {
+        return false;
+    }
+
+    // Only pairs drawn from different cycles can reach the disjoint-triangle branch
+    // of the predicate: within one cycle every triangle carries the owner's cycle
+    // isovertex as its apex, so such a pair always shares a vertex and its bounding
+    // boxes always overlap. Prefiltering is therefore worth its cost here and not
+    // above. Disjoint bounding boxes imply no shared vertex and no intersection, so
+    // skipping those pairs cannot change the result.
+    arena.bounding_boxes.clear();
+    arena.bounding_boxes.reserve(triangles.size());
+    for (const Triangle_3 &triangle : triangles) {
+        arena.bounding_boxes.push_back(triangle.bbox());
+    }
+
     for (std::size_t first_cycle = 0; first_cycle < num_cycles; ++first_cycle) {
+        const std::size_t first_end = arena.cycle_begin[first_cycle + 1U];
         for (std::size_t second_cycle = first_cycle + 1; second_cycle < num_cycles;
              ++second_cycle) {
-            for (const auto &first_triangle : cycle_triangles[first_cycle]) {
-                for (const auto &second_triangle : cycle_triangles[second_cycle]) {
-                    if (triangles_have_nontrivial_intersection(first_triangle, second_triangle)) {
+            const std::size_t second_end = arena.cycle_begin[second_cycle + 1U];
+            for (std::size_t first = arena.cycle_begin[first_cycle]; first < first_end; ++first) {
+                for (std::size_t second = arena.cycle_begin[second_cycle]; second < second_end;
+                     ++second) {
+                    if (!CGAL::do_overlap(arena.bounding_boxes[first],
+                                          arena.bounding_boxes[second])) {
+                        continue;
+                    }
+                    if (triangles_have_nontrivial_intersection(triangles[first],
+                                                               triangles[second])) {
                         return true;
                     }
                 }
