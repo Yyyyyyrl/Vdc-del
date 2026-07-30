@@ -390,13 +390,115 @@ struct RepairCycleScratch {
     std::vector<vdc::cycles::VertexCycleInput> owner_input;
 };
 
+//! Neighbour lists, in CSR form, for the edges of every marked isosurface facet.
+//!
+//! Ranges are short and may repeat a neighbour once per marked facet that carries
+//! the edge, so membership is a linear scan; deduplicating would cost more than it
+//! saves. Flat storage keeps this to three allocations rather than one vector per
+//! vertex.
+struct VertexEdgeCandidates {
+    std::vector<std::size_t> offsets;
+    std::vector<int> neighbors;
+
+    [[nodiscard]] bool contains(const int vertex_index, const int neighbor_index) const {
+        if (vertex_index < 0 ||
+            static_cast<std::size_t>(vertex_index) + 1U >= offsets.size()) {
+            return false;
+        }
+        const std::size_t begin = offsets[static_cast<std::size_t>(vertex_index)];
+        const std::size_t end = offsets[static_cast<std::size_t>(vertex_index) + 1U];
+        for (std::size_t slot = begin; slot < end; ++slot) {
+            if (neighbors[slot] == neighbor_index) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+//! Collect the three edges of every marked isosurface facet, counted then filled.
+static VertexEdgeCandidates collect_marked_facet_edges(const Delaunay &dt,
+                                                       const std::size_t vertex_id_bound) {
+    VertexEdgeCandidates candidates;
+    candidates.offsets.assign(vertex_id_bound + 1U, 0U);
+    if (vertex_id_bound == 0U) {
+        return candidates;
+    }
+
+    const auto for_each_marked_edge = [&dt, vertex_id_bound](const auto &visit) {
+        for (auto cell = dt.finite_cells_begin(); cell != dt.finite_cells_end(); ++cell) {
+            for (std::size_t facet_index = 0; facet_index < 4U; ++facet_index) {
+                if (!cell->info().metadata.isosurface_facets[facet_index]) {
+                    continue;
+                }
+                std::array<int, 3> ids{-1, -1, -1};
+                for (std::size_t slot = 0; slot < 3U; ++slot) {
+                    const Vertex_handle corner =
+                        cell->vertex((static_cast<int>(facet_index) + 1 + static_cast<int>(slot)) %
+                                     4);
+                    if (dt.is_infinite(corner)) {
+                        continue;
+                    }
+                    const int id = corner->info().metadata.id.legacy_value();
+                    if (id >= 0 && static_cast<std::size_t>(id) < vertex_id_bound) {
+                        ids[slot] = id;
+                    }
+                }
+                for (std::size_t first = 0; first < 3U; ++first) {
+                    for (std::size_t second = first + 1U; second < 3U; ++second) {
+                        if (ids[first] < 0 || ids[second] < 0) {
+                            continue;
+                        }
+                        visit(ids[first], ids[second]);
+                    }
+                }
+            }
+        }
+    };
+
+    std::vector<std::size_t> degree(vertex_id_bound, 0U);
+    for_each_marked_edge([&degree](const int first, const int second) {
+        ++degree[static_cast<std::size_t>(first)];
+        ++degree[static_cast<std::size_t>(second)];
+    });
+
+    for (std::size_t index = 0; index < vertex_id_bound; ++index) {
+        candidates.offsets[index + 1U] = candidates.offsets[index] + degree[index];
+    }
+    candidates.neighbors.assign(candidates.offsets.back(), 0);
+
+    std::vector<std::size_t> cursor(candidates.offsets.begin(), candidates.offsets.end() - 1);
+    for_each_marked_edge([&candidates, &cursor](const int first, const int second) {
+        candidates.neighbors[cursor[static_cast<std::size_t>(first)]++] = second;
+        candidates.neighbors[cursor[static_cast<std::size_t>(second)]++] = first;
+    });
+
+    return candidates;
+}
+
 static DirectedFacetMatchingMap
 build_directed_facet_matching(const Delaunay &dt, const std::vector<Cell_handle> &cell_by_index,
                               const EdgeMatchingStateMap &matching) {
     DirectedFacetMatchingMap facet_matching;
-    std::unordered_set<EdgeKey, EdgeKeyHash> processed_edges;
-    // Membership-only set: reserve avoids rehashing across ~8 edges/vertex.
-    processed_edges.reserve(static_cast<std::size_t>(dt.number_of_vertices()) * 8U);
+
+    // OPT-8: the visit-once test used an unordered_set of EdgeKeys with one insert
+    // per incident edge of every active vertex. Edge AB is a repeat exactly when B
+    // already had its own turn as an owner, so a dense per-vertex flag answers the
+    // same question without hashing. The owner that wins each edge, and therefore
+    // which slot of each facet is written, is unchanged: it stays the endpoint that
+    // comes first in finite-vertex order. That asymmetry is why this cannot become a
+    // single sweep over dt.finite_edges() without changing the map.
+    std::size_t vertex_id_bound = 0;
+    for (auto vertex = dt.finite_vertices_begin(); vertex != dt.finite_vertices_end(); ++vertex) {
+        const int id = vertex->info().metadata.id.legacy_value();
+        if (id >= 0) {
+            vertex_id_bound = std::max(vertex_id_bound, static_cast<std::size_t>(id) + 1U);
+        }
+    }
+    std::vector<char> owned_as_first(vertex_id_bound, 0);
+
+    const VertexEdgeCandidates candidates = collect_marked_facet_edges(dt, vertex_id_bound);
+
     std::vector<Edge> incident_edges;
     EdgeMatchingScratch edge_scratch;
 
@@ -406,6 +508,9 @@ build_directed_facet_matching(const Delaunay &dt, const std::vector<Cell_handle>
         }
         const Vertex_handle first_owner = vertex;
         const int first_index = first_owner->info().metadata.id.legacy_value();
+        if (first_index >= 0 && static_cast<std::size_t>(first_index) < owned_as_first.size()) {
+            owned_as_first[static_cast<std::size_t>(first_index)] = 1;
+        }
         incident_edges.clear();
         dt.incident_edges(first_owner, std::back_inserter(incident_edges));
 
@@ -418,12 +523,21 @@ build_directed_facet_matching(const Delaunay &dt, const std::vector<Cell_handle>
             }
 
             const int second_index = second_owner->info().metadata.id.legacy_value();
-            const EdgeKey edge_key = EdgeKey::FromVertexIndices(first_index, second_index);
-            if (!processed_edges.insert(edge_key).second) {
+            if (second_index >= 0 && static_cast<std::size_t>(second_index) < owned_as_first.size() &&
+                owned_as_first[static_cast<std::size_t>(second_index)] != 0) {
+                continue;
+            }
+
+            // OPT-9: a pair needs at least two marked ring facets, because
+            // facet_is_valid_for_cycle_matching() requires the mark. Edges outside the
+            // marked-facet edge set walk the whole facet circulator only to return no
+            // pairs, so skipping them leaves the map unchanged.
+            if (!candidates.contains(first_index, second_index)) {
                 continue;
             }
 
             BIPOLAR_MATCH_METHOD method = BIPOLAR_MATCH_METHOD::SEP_NEG;
+            const EdgeKey edge_key = EdgeKey::FromVertexIndices(first_index, second_index);
             const auto state = matching.find(edge_key);
             if (state != matching.end()) {
                 method = state->second.method;

@@ -16,6 +16,8 @@ single-threaded. Re-baseline all comparisons when the machine or toolchain chang
 | 2026-07-19 | e0ec5c0 | OPT-1 (same change) | aneurysm 30.5 default | 4.63 s → 3.67 s (−21 %) | CycleDetection 2.00 s → 1.31 s (−35 %) | same | **ACCEPTED** |
 | 2026-07-29 | 985ed38 | OPT-2 (partial): flat reusable `SelfIntersectionScratch` in `check_self_intersection`, cross-cycle `Bbox_3` prefilter, pointer-based shared-vertex search in the triangle predicate | aneurysm 30.5 default | 3.629 s → 3.617 s (−0.33 %) | Cycle positioning 0.3421 s → 0.3314 s (**−3.12 %**) | G1 25/25 · G2 bitwise 7/7 configs + stats-JSON counters equal · G3 ASan/UBSan clean incl. real-data aneurysm, sanitized mesh byte-identical · G4 pass · G5 −0.02 % | **ACCEPTED (partial)** — target missed |
 | 2026-07-29 | 985ed38 | OPT-2 (same change) | engine 100.5 default | 5.530 s → 5.531 s (+0.01 %) | Cycle positioning 0.1883 s → 0.1894 s (+0.56 %, within noise) | same | **ACCEPTED (partial)** — no effect expected |
+| 2026-07-29 | 4217219 | OPT-8+9: dense visit-once flag replaces the `processed_edges` hash set; marked-facet CSR candidate filter skips the ring walk (`vdc_del_cycles.cpp`) | engine 100.5 default | 5.951 s → 5.399 s (**−9.28 %**) | Cycle topology 2.058 s → 1.663 s (**−19.22 %**) | G1 25/25 · G2 bitwise 7/7 configs · G3 ASan/UBSan clean incl. real-data engine, sanitized mesh byte-identical · G4 5/5 pairwise separated · G5 **−7.45 %** | **ACCEPTED** |
+| 2026-07-29 | 4217219 | OPT-8+9 (same change) | aneurysm 30.5 default | 3.846 s → 3.709 s (−3.56 %) | Cycle topology 1.001 s → 0.854 s (**−14.72 %**) | same · G5 **−6.89 %** | **ACCEPTED** |
 
 Notes:
 
@@ -69,6 +71,34 @@ review's OPT-2 entry was written against:
   88 ms of the aneurysm run.
 - Raw interleaved timings and the pre-change binaries are under
   `artifacts/perf/20260729-opt2/`.
+
+OPT-8+9 findings (2026-07-29):
+
+- **OPT-8 as specified in the review is not order-preserving.** The slot written by
+  `build_directed_facet_matching` is
+  `facet_matching[facet].cycleMatchingFacet[slot of first_owner]`, and `first_owner`
+  is the vertex the outer loop is standing on. Visiting edge AB from A and from B
+  writes *different* slots, so which endpoint wins — decided today by `processed_edges`
+  plus finite-vertex order — is part of the map's content. A single sweep over
+  `dt.finite_edges()` would change it. What was implemented instead keeps the loop
+  structure and only replaces the dedup mechanism: edge AB is a repeat exactly when
+  B already had its turn as an owner, so a dense per-vertex flag answers the same
+  question with no hashing and the same winner.
+- **OPT-9 holds as specified**, because `facet_is_valid_for_cycle_matching` requires
+  `isosurface_facets[facet_index]`. The candidate set is built from the edges of every
+  marked facet, which is a superset of the edges that can produce a pair, so skipped
+  edges are exactly the ones that would have returned empty. It is applied as a filter
+  inside the existing loop rather than as a new iteration order, again to keep the
+  winner selection intact. Storage is CSR with duplicate neighbours and a linear scan;
+  a per-vertex vector would have reintroduced the allocation storm OPT-1 removed, and
+  sorting ~3.8 M entries would have cost more than the ring walks it saves.
+- **The Cycle repair phase also improved ~20 %, and that is not a direct attribution.**
+  Repair (`modify_cycles_pass`) does not call `build_directed_facet_matching`; the only
+  call is in `compute_facet_cycles` under the CycleTopology phase. The most plausible
+  cause is allocator pressure: removing a ~3.3 M-node hash set is also what produced
+  the −7 % RSS. Recorded as an observation, not a claim.
+- G5 improved rather than regressing: engine 1.328 GB → 1.229 GB, aneurysm 847 MB →
+  789 MB. Raw timings under `artifacts/perf/20260729-opt89/`.
 
 ## Deferred: OPT-2b, bounding the validation escalation
 
