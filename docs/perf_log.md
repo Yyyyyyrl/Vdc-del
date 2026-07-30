@@ -3,7 +3,9 @@
 Longitudinal record of performance-affecting changes. Protocol: Part V.3.1 of the
 post-refactor review (median of 3 runs, idle machine, phase timers via
 `-timing_stats`; gates G1 correctness / G2 bitwise / G3 sanitizer / G4 performance /
-G5 memory). Raw timing logs live under `artifacts/perf/<date>-<change>/` (untracked).
+G5 memory). Raw timing logs are retained under `artifacts/perf/<date>-<change>/`
+(untracked) from OPT-2 onward; OPT-1's raw logs were not kept, so the medians in its
+rows below are the only surviving record of that measurement.
 
 Machine reference: Apple Silicon, macOS (Darwin 27), AppleClang, Release `-O3`,
 single-threaded. Re-baseline all comparisons when the machine or toolchain changes.
