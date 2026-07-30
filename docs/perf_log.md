@@ -72,6 +72,29 @@ review's OPT-2 entry was written against:
 - Raw interleaved timings and the pre-change binaries are under
   `artifacts/perf/20260729-opt2/`.
 
+| 2026-07-29 | 790cde6 | OPT-12: rolling two-slab sample-sign precompute in `find_active_cubes` (`vdc_grid.cpp`) | engine 100.5 default | 5.204 s → 5.111 s (−1.80 %) | Active cubes 0.1468 s → 0.0532 s (**−63.76 %**) | G1 25/25 · G2 bitwise 7/7 configs · G3 ASan/UBSan clean incl. real-data aneurysm, sanitized mesh byte-identical · G4 5/5 pairwise · G5 flat | **ACCEPTED** |
+| 2026-07-29 | 790cde6 | OPT-12 (same change) | aneurysm 30.5 default | 3.469 s → 3.252 s (**−6.26 %**) | Active cubes 0.2337 s → 0.0445 s (**−80.96 %**) | same | **ACCEPTED** |
+
+OPT-12 finding (2026-07-29) — **a transient allocation can cost more than the phase
+it speeds up:**
+
+The first implementation precomputed sample signs for the whole volume, a 16.7 MB
+transient `vector<unsigned char>` freed before the next phase. It hit its target
+(Active cubes −64 % engine, −81 % aneurysm) and still **failed G4**: Cycle repair
+regressed **+26 % on engine and +25 % on aneurysm, 0/5 pairwise**, and engine total
+came out +1.10 % — worse overall despite a phase getting three times faster. The
+regression was not noise and not in the touched code. It cancelled exactly the
+incidental ~20 % Cycle repair gain that OPT-8+9 had produced: engine repair went
+0.668 s back to 0.845 s, which is the pre-OPT-8+9 value of 0.851 s. Allocating and
+freeing 16.7 MB was enough to undo it, which also confirms that the OPT-8+9 repair
+gain really was the allocator effect it was recorded as, and that it is fragile.
+
+Rewriting it to roll two slabs (131 KB on a 256³ grid — a cube spans only k and
+k+1) kept the full target gain and removed the regression: Cycle repair +0.31 % and
+−0.07 %, totals −1.80 % and −6.26 %, both 5/5 pairwise. **Size the scratch to the
+stencil, not to the volume**, and read total alongside the target phase — a target
+measured alone would have shipped the slower binary.
+
 OPT-8+9 findings (2026-07-29):
 
 - **OPT-8 as specified in the review is not order-preserving.** The slot written by

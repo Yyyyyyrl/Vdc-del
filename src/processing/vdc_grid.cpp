@@ -355,14 +355,62 @@ void find_active_cubes(const vdc::ScalarGrid &grid, float isovalue, std::vector<
     const float min_y = 0.0F;
     const float min_z = 0.0F;
     cubes.clear();
+
+    // OPT-12: is_cube_active() reads eight float corners per cube, so every interior
+    // sample is read eight times - 134 M reads on a 256^3 volume - through a
+    // function-local static offset table. Record each sample's side of the isovalue
+    // once instead. A cube spans only slabs k and k+1, so two slabs are kept and
+    // rolled rather than the whole volume: 131 KB on a 256^3 grid instead of 16.7 MB,
+    // which matters because a transient allocation that large measurably disturbs the
+    // allocator for later phases. The comparison is the same `value < isovalue`
+    // expression, so the active set and its order are unchanged.
+    const std::size_t row_stride = static_cast<std::size_t>(nx);
+    const std::size_t slab_stride = row_stride * static_cast<std::size_t>(ny);
+    std::vector<unsigned char> slab_signs(slab_stride * 2U, 0U);
+
+    const auto fill_slab = [&grid, &slab_signs, isovalue, nx, ny, row_stride,
+                            slab_stride](const int k) {
+        unsigned char *target = slab_signs.data() +
+                                (static_cast<std::size_t>(k) % 2U) * slab_stride;
+        for (int j = 0; j < ny; ++j) {
+            unsigned char *row = target + static_cast<std::size_t>(j) * row_stride;
+            for (int i = 0; i < nx; ++i) {
+                row[i] = grid.value_unchecked(static_cast<std::size_t>(i),
+                                              static_cast<std::size_t>(j),
+                                              static_cast<std::size_t>(k)) < isovalue
+                             ? 1U
+                             : 0U;
+            }
+        }
+    };
+
+    if (nz > 0) {
+        fill_slab(0);
+    }
+
     // ScalarGrid stores x as the contiguous axis. Scan in storage order, then
     // restore the legacy x/y/z cube order before returning; Delaunay insertion
     // order remains byte-for-byte compatible without striding through the
     // entire volume for every neighboring sample.
     for (int k = 0; k < nz - 1; ++k) {
+        fill_slab(k + 1);
+        const unsigned char *lower =
+            slab_signs.data() + (static_cast<std::size_t>(k) % 2U) * slab_stride;
+        const unsigned char *upper =
+            slab_signs.data() + (static_cast<std::size_t>(k + 1) % 2U) * slab_stride;
         for (int j = 0; j < ny - 1; ++j) {
             for (int i = 0; i < nx - 1; ++i) {
-                if (is_cube_active(grid, i, j, k, isovalue)) {
+                const std::size_t corner =
+                    static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * row_stride;
+                const unsigned char first = lower[corner];
+                const bool cube_is_active = lower[corner + 1U] != first ||
+                                            lower[corner + row_stride] != first ||
+                                            lower[corner + row_stride + 1U] != first ||
+                                            upper[corner] != first ||
+                                            upper[corner + 1U] != first ||
+                                            upper[corner + row_stride] != first ||
+                                            upper[corner + row_stride + 1U] != first;
+                if (cube_is_active) {
                     const Point repVertex(static_cast<float>(i) * dx + min_x,
                                           static_cast<float>(j) * dy + min_y,
                                           static_cast<float>(k) * dz + min_z);
