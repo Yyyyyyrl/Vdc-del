@@ -269,6 +269,18 @@
       ],
       "mesh_distance": "record_only",
       "comparison": "Additive -stats_json option: help text gains one entry; the new stats_json case emits a machine-readable statistics document whose volatile timing values are hashed in canonical (zeroed) form."
+    },
+    {
+      "id": "IC-013",
+      "introduced_in": 14,
+      "matrix_cases": [],
+      "allowed_paths": [],
+      "external_cells": [
+        "unit.hermite_qef",
+        "unit.hermite_placement",
+        "experimental.hgen_adapter"
+      ],
+      "comparison": "Existing characterization cells remain byte-identical; only explicit Hermite-QEF placement may change site geometry, with fallback and bound-adjustment outcomes reported."
     }
   ]
 }

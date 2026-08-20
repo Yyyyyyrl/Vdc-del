@@ -66,8 +66,10 @@ std::string trace_config_tag(const vdc::debug::DumpOptions &options) {
     if (!options.multiple_isovertices) {
         parts.push_back("single_isov");
     }
-    if (options.position_sites_on_isosurface) {
+    if (options.site_placement == SitePlacement::IsoCrossingCentroid) {
         parts.push_back("delv_on_isov");
+    } else if (options.site_placement == SitePlacement::HermiteQef) {
+        parts.push_back("delv_on_hermite");
     }
     if (!options.cycle_repair_enabled) {
         parts.push_back("no_modcyc");

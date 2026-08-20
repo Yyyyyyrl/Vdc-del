@@ -264,3 +264,33 @@ TEST_CASE("pipeline stats JSON rendering is deterministic and escaped")
     vdc::render_pipeline_stats_json(second, stats, context);
     CHECK(output.str() == second.str());
 }
+
+TEST_CASE("Hermite statistics render only for an active Hermite run")
+{
+    vdc::PipelineStats stats;
+    vdc::StatsJsonContext context;
+    std::ostringstream default_json;
+    vdc::render_pipeline_stats_json(default_json, stats, context);
+    CHECK(default_json.str().find("hermite_qef_attempted") == std::string::npos);
+
+    stats.hermite_qef_attempted = 12;
+    stats.hermite_qef_solved = 10;
+    stats.hermite_ambiguous_fallbacks = 2;
+    stats.hermite_outside_cube = 3;
+    stats.hermite_clamped = 1;
+
+    std::ostringstream summary;
+    vdc::render_legacy_summary_report(summary, stats);
+    CHECK(summary.str().find("Hermite QEF: 10/12 solved") != std::string::npos);
+    CHECK(summary.str().find("ambiguous fallbacks: 2") != std::string::npos);
+    CHECK(summary.str().find("outside cube: 3") != std::string::npos);
+    CHECK(summary.str().find("clamped: 1") != std::string::npos);
+
+    std::ostringstream hermite_json;
+    vdc::render_pipeline_stats_json(hermite_json, stats, context);
+    CHECK(hermite_json.str().find("\"hermite_qef_attempted\": 12") != std::string::npos);
+    CHECK(hermite_json.str().find("\"hermite_qef_solved\": 10") != std::string::npos);
+    CHECK(hermite_json.str().find("\"hermite_ambiguous_fallbacks\": 2") != std::string::npos);
+    CHECK(hermite_json.str().find("\"hermite_outside_cube\": 3") != std::string::npos);
+    CHECK(hermite_json.str().find("\"hermite_clamped\": 1") != std::string::npos);
+}

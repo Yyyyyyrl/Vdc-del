@@ -10,6 +10,7 @@
 #include "processing/vdc_grid.h"
 #include "vdc/diagnostics.h"
 #include "vdc/mesh.h"
+#include "vdc/site_selection_options.h"
 
 #include <array>
 #include <filesystem>
@@ -39,7 +40,7 @@ struct DumpOptions {
     int legacy_separation_distance = 1;
     int legacy_separation_splits = 0;
     bool multiple_isovertices = true;
-    bool position_sites_on_isosurface = true;
+    SitePlacement site_placement = SitePlacement::IsoCrossingCentroid;
     bool cycle_repair_enabled = true;
     int multicycle_vertex_index = -1;
 };

@@ -49,6 +49,13 @@ vdc_configure_target(vdc-test-hermite-qef)
 add_test(NAME unit.hermite_qef COMMAND vdc-test-hermite-qef)
 set_tests_properties(unit.hermite_qef PROPERTIES LABELS unit)
 
+add_executable(vdc-test-hermite-placement unit/test_hermite_site_placement.cpp)
+target_include_directories(vdc-test-hermite-placement PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(vdc-test-hermite-placement PRIVATE vdc_pipeline Catch2::Catch2WithMain)
+vdc_configure_target(vdc-test-hermite-placement)
+add_test(NAME unit.hermite_placement COMMAND vdc-test-hermite-placement)
+set_tests_properties(unit.hermite_placement PROPERTIES LABELS unit)
+
 add_executable(vdc-test-delaunay-state unit/test_delaunay_state.cpp)
 target_include_directories(vdc-test-delaunay-state PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(vdc-test-delaunay-state PRIVATE vdc_pipeline Catch2::Catch2WithMain)

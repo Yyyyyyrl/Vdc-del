@@ -7,6 +7,7 @@
 #include "vdc/pipeline_stats.h"
 #include "vdc/scalar_grid.h"
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -173,6 +174,15 @@ enum class IsoCrossingAverage {
     MultiplyByReciprocal,
     DivideByCount,
 };
+
+struct CubeIsoCrossings {
+    std::array<Point, 12> points{};
+    std::size_t count = 0;
+};
+
+//! Compute cube-edge/isovalue intersections in the established edge order.
+CubeIsoCrossings compute_cube_iso_crossings(const vdc::ScalarGrid &grid, int i, int j, int k,
+                                            float isovalue);
 
 //! Compute the centroid of cube-edge isovalue crossings.
 Point compute_iso_crossing_point(

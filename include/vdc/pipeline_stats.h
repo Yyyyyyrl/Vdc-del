@@ -30,6 +30,11 @@ struct PipelineStats {
     std::size_t active_cubes = 0;
     std::size_t input_sites = 0;
     std::size_t merged_sites = 0;
+    std::size_t hermite_qef_attempted = 0;
+    std::size_t hermite_qef_solved = 0;
+    std::size_t hermite_ambiguous_fallbacks = 0;
+    std::size_t hermite_outside_cube = 0;
+    std::size_t hermite_clamped = 0;
     std::size_t delaunay_vertices = 0;
     std::size_t delaunay_cells = 0;
     std::size_t marked_facets = 0;

@@ -2,6 +2,7 @@
 
 #include "delaunay/delaunay_state.h"
 #include "mesh/mesh_generation.h"
+#include "processing/hermite_site_placement.h"
 #include "processing/vdc_del_isosurface.h"
 #include "processing/vdc_func.h"
 #include "processing/vdc_grid.h"
@@ -61,6 +62,14 @@ class RunDiagnosticSink final : public vdc::DiagnosticSink {
     }
 
     const vdc::SiteSelectionOptions &selection = options.site_selection;
+    switch (selection.placement) {
+    case vdc::SitePlacement::IsoCrossingCentroid:
+    case vdc::SitePlacement::GridCubeCenter:
+    case vdc::SitePlacement::HermiteQef:
+        break;
+    default:
+        return invalid_option("Site placement mode is invalid.");
+    }
     if (selection.legacy_separation_distance <= 0) {
         return invalid_option("Legacy separation distance must be positive.");
     }
@@ -129,6 +138,28 @@ class RunDiagnosticSink final : public vdc::DiagnosticSink {
     return vdc::Result<void>{};
 }
 
+[[nodiscard]] vdc::Result<void>
+validate_hermite_input(const vdc::ExtractionOptions &options,
+                       const vdc::HermiteNormalSource *normal_source) {
+    if (options.site_selection.placement != vdc::SitePlacement::HermiteQef) {
+        return {};
+    }
+    if (normal_source == nullptr) {
+        return invalid_option("Hermite-QEF site placement requires a Hermite normal source.");
+    }
+    if (options.supersample_factor != 1) {
+        return invalid_option("Hermite-QEF site placement does not yet support supersampling.");
+    }
+    if (options.site_selection.maximal_separation_enabled) {
+        return invalid_option(
+            "Hermite-QEF site placement does not yet support maximal separation.");
+    }
+    if (options.refinement.enabled) {
+        return invalid_option("Hermite-QEF site placement does not yet support refinement.");
+    }
+    return {};
+}
+
 void report_progress(vdc::detail::ExtractionContext &context,
                      vdc::detail::ExtractionProgressEvent event) {
     if (context.progress != nullptr) {
@@ -195,7 +226,7 @@ make_dump_options(const vdc::ExtractionOptions &options,
     dump.legacy_separation_distance = options.site_selection.legacy_separation_distance;
     dump.legacy_separation_splits = options.site_selection.legacy_separation_splits;
     dump.multiple_isovertices = options.site_selection.multiple_isovertices;
-    dump.position_sites_on_isosurface = options.site_selection.position_sites_on_isosurface;
+    dump.site_placement = options.site_selection.placement;
     dump.cycle_repair_enabled = options.cycles.repair_enabled;
     dump.multicycle_vertex_index = compatibility.dump_multicycle_vertex;
     return dump;
@@ -217,12 +248,19 @@ compatibility_delaunay_filename(const vdc::detail::ExtractionCompatibilityOption
 Result<ExtractionResult> extract_isosurface(const ScalarGrid &grid,
                                             const ExtractionOptions &options,
                                             DiagnosticSink *diagnostics) {
+    return extract_isosurface(ExtractionInput{grid, nullptr}, options, diagnostics);
+}
+
+Result<ExtractionResult> extract_isosurface(const ExtractionInput &input,
+                                            const ExtractionOptions &options,
+                                            DiagnosticSink *diagnostics) {
     try {
         PipelineMetrics metrics;
         detail::ExtractionContext context;
         context.diagnostics = diagnostics;
         context.metrics = &metrics;
-        return detail::extract_isosurface_internal(grid, options, context);
+        context.hermite_normals = input.hermite_normals;
+        return detail::extract_isosurface_internal(input.grid, options, context);
     } catch (const std::bad_alloc &) {
         return Error{ErrorCode::AllocationOverflow,
                      "Unable to allocate memory for isosurface extraction.",
@@ -245,6 +283,10 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
     if (!validation) {
         return validation.error();
     }
+    validation = validate_hermite_input(options, context.hermite_normals);
+    if (!validation) {
+        return validation.error();
+    }
 
     // Preserve the historical classification semantics at one explicit
     // boundary. Every downstream comparison receives this same float value.
@@ -263,6 +305,11 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
     stats.active_cubes = 0;
     stats.input_sites = 0;
     stats.merged_sites = 0;
+    stats.hermite_qef_attempted = 0;
+    stats.hermite_qef_solved = 0;
+    stats.hermite_ambiguous_fallbacks = 0;
+    stats.hermite_outside_cube = 0;
+    stats.hermite_clamped = 0;
     stats.delaunay_vertices = 0;
     stats.delaunay_cells = 0;
     stats.marked_facets = 0;
@@ -389,12 +436,26 @@ Result<ExtractionResult> extract_isosurface_internal(const ScalarGrid &grid,
             delaunay_samples = delaunay_sites;
         } else {
             auto timer = metrics.measure_phase(PipelinePhase::SiteSelection);
-            if (selection.position_sites_on_isosurface) {
+            if (selection.placement == SitePlacement::IsoCrossingCentroid) {
                 delaunay_sites = get_cube_accurate_iso_crossing_points(active_cubes);
                 delaunay_samples = delaunay_sites;
-            } else {
+            } else if (selection.placement == SitePlacement::GridCubeCenter) {
                 delaunay_sites = get_cube_centers(active_cubes);
                 delaunay_samples = get_cube_accurate_iso_crossing_points(active_cubes);
+            } else {
+                auto hermite = compute_hermite_site_placement(*algorithm_grid, active_cubes,
+                                                              isovalue, *context.hermite_normals);
+                if (!hermite) {
+                    return hermite.error();
+                }
+                HermiteSitePlacement placement = std::move(hermite).value();
+                delaunay_sites = std::move(placement.points);
+                delaunay_samples = delaunay_sites;
+                stats.hermite_qef_attempted = placement.stats.qef_attempted;
+                stats.hermite_qef_solved = placement.stats.qef_solved;
+                stats.hermite_ambiguous_fallbacks = placement.stats.ambiguous_fallbacks;
+                stats.hermite_outside_cube = placement.stats.outside_cube;
+                stats.hermite_clamped = placement.stats.clamped;
             }
         }
 

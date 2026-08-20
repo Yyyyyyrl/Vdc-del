@@ -177,7 +177,8 @@ TEST_CASE("all legacy options are accepted by the table-driven parser", "[unit][
         {"-position_delv_on_grid_center",
          {"-position_delv_on_grid_center"},
          [](const CliConfig &config) {
-             CHECK_FALSE(config.extraction.site_selection.position_sites_on_isosurface);
+             CHECK(config.extraction.site_selection.placement ==
+                   vdc::SitePlacement::GridCubeCenter);
          }},
         {"-position_multi_isov_on_delv",
          {"-position_multi_isov_on_delv"},

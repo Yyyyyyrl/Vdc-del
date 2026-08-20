@@ -36,6 +36,13 @@ std::string format_seconds(double seconds)
     return output.str();
 }
 
+bool has_hermite_stats(const PipelineStats& stats)
+{
+    return stats.hermite_qef_attempted != 0U || stats.hermite_qef_solved != 0U ||
+           stats.hermite_ambiguous_fallbacks != 0U || stats.hermite_outside_cube != 0U ||
+           stats.hermite_clamped != 0U;
+}
+
 } // namespace
 
 const char* pipeline_phase_name(PipelinePhase phase) noexcept
@@ -504,6 +511,13 @@ void render_legacy_summary_report(
     output << "  Active cubes: " << stats.active_cubes << '\n';
     output << "  Input sites: " << stats.input_sites
            << " (merged sites: " << stats.merged_sites << ")\n";
+    if (has_hermite_stats(stats)) {
+        output << "  Hermite QEF: " << stats.hermite_qef_solved << "/"
+               << stats.hermite_qef_attempted
+               << " solved (ambiguous fallbacks: " << stats.hermite_ambiguous_fallbacks
+               << ", outside cube: " << stats.hermite_outside_cube
+               << ", clamped: " << stats.hermite_clamped << ")\n";
+    }
     output << "  Delaunay finite vertices: " << stats.delaunay_vertices
            << ", finite cells: " << stats.delaunay_cells << '\n';
     output << "  Isosurface facets: " << stats.marked_facets << '\n';
@@ -580,6 +594,14 @@ void render_pipeline_stats_json(
     output << "    \"active_cubes\": " << stats.active_cubes << ",\n";
     output << "    \"input_sites\": " << stats.input_sites << ",\n";
     output << "    \"merged_sites\": " << stats.merged_sites << ",\n";
+    if (has_hermite_stats(stats)) {
+        output << "    \"hermite_qef_attempted\": " << stats.hermite_qef_attempted << ",\n";
+        output << "    \"hermite_qef_solved\": " << stats.hermite_qef_solved << ",\n";
+        output << "    \"hermite_ambiguous_fallbacks\": "
+               << stats.hermite_ambiguous_fallbacks << ",\n";
+        output << "    \"hermite_outside_cube\": " << stats.hermite_outside_cube << ",\n";
+        output << "    \"hermite_clamped\": " << stats.hermite_clamped << ",\n";
+    }
     output << "    \"delaunay_vertices\": " << stats.delaunay_vertices << ",\n";
     output << "    \"delaunay_cells\": " << stats.delaunay_cells << ",\n";
     output << "    \"marked_facets\": " << stats.marked_facets << ",\n";

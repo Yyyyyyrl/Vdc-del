@@ -80,6 +80,7 @@ add_library(vdc_pipeline STATIC
   src/delaunay/delaunay_state.cpp
   src/cycles/cycle_topology.cpp
   src/vdc_debug.cpp
+  src/processing/hermite_site_placement.cpp
   src/processing/vdc_grid.cpp
   src/processing/vdc_func_delaunay.cpp
   src/processing/vdc_sep_isov.cpp

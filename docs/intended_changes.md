@@ -24,6 +24,7 @@ registering a case does not permit unrelated topology, output, or status changes
 | IC-010 | 8 | Report collapsed triangles as quality diagnostics while preserving mesh generation. | Degenerate-output fixtures | Mesh remains allowed; diagnostic count may increase. |
 | IC-011 | 8 | Preserve positive axis-aligned NRRD space directions as physical spacing and reject rotated, sheared, permuted, or reflected directions that the diagonal `GridTransform` cannot represent. | `axis_aligned_directions`, `rotated_direction`, `reflected_direction` | Representable metadata keeps topology and applies the diagonal transform once; unsupported orientation exits 1. |
 | IC-012 | 13 | Add the additive `-stats_json {json}` reporting flag: after a successful run, write schema_version, provenance, all `PipelineStats` counters, and per-phase seconds as JSON. Default behavior without the flag is byte-identical. | `help`, `help_short`, `help_long`, `stats_json` | Help text gains one entry; the stats document is hashed in canonical form with timing values zeroed (JSON analogue of the stdout `<TIME>` normalization). |
+| IC-013 | 14 | Add opt-in Hermite-data QEF placement for Delaunay sites and their isosurface samples while retaining centroid placement as the default. | `unit.hermite_qef`, `unit.hermite_placement`, `experimental.hgen_adapter` | Existing characterization cells remain byte-identical; only an explicit Hermite-QEF request may change site geometry, and every fallback or bound adjustment is reported. |
 
 The extraction isovalue remains cast to `float` before scalar classification. A true-double
 classification change is explicitly deferred and is not registered by this implementation.
@@ -44,3 +45,10 @@ the Package 6 snapshot gate requires byte-identical cycle order, membership, and
 Repair also reports final-state convergence and unresolved owners accurately, while the CLI keeps
 the frozen success/output policy when a repair budget is exhausted. Promoting that condition to a
 fatal `CycleRepairDidNotConverge` error requires a separately registered behavior change.
+
+Package 14 pin-down: Hermite placement is additive and cannot alter the default centroid path. The
+normal source supplies finite index-space normals at the existing cube-edge/isovalue intersections;
+the solver normalizes them and uses the mass-point-shifted pseudoinverse recorded in ADR 0006.
+Multiple ambiguous cube facets use the established centroid sample, while invalid Hermite input is
+an error rather than an unreported fallback. A solved Hermite point becomes both the Delaunay site
+and its isosurface sample so later single-cycle positioning does not silently restore the centroid.

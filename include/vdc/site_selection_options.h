@@ -6,6 +6,12 @@
 
 namespace vdc {
 
+enum class SitePlacement {
+    IsoCrossingCentroid,
+    GridCubeCenter,
+    HermiteQef,
+};
+
 struct SeparationRegion {
     std::array<double, 3> minimum{};
     std::array<double, 3> maximum{};
@@ -14,7 +20,7 @@ struct SeparationRegion {
 
 struct SiteSelectionOptions {
     bool multiple_isovertices = true;
-    bool position_sites_on_isosurface = true;
+    SitePlacement placement = SitePlacement::IsoCrossingCentroid;
 
     bool legacy_separation_enabled = false;
     int legacy_separation_distance = 1;

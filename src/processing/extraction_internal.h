@@ -88,6 +88,7 @@ struct ExtractionContext {
     DiagnosticSink* progress_diagnostic_sink = nullptr;
     ExtractionProgressSink* progress = nullptr;
     PipelineMetrics* metrics = nullptr;
+    const HermiteNormalSource* hermite_normals = nullptr;
     ExtractionCompatibilityOptions compatibility;
 };
 

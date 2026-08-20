@@ -272,12 +272,8 @@ Point adjust_outside_bound_points(const Point &p, const vdc::ScalarGrid &grid, c
     return p;
 }
 
-// Helper function to compute iso-crossing point in an active cube
-// Returns the centroid of edge/isovalue intersections (fallback: cube center).
-// Note: The Delaunay site can still be chosen independently (e.g., cube center
-// vs iso-crossing) via higher-level options such as `-position_delv_on_isov`.
-Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int k, float isovalue,
-                                 IsoCrossingAverage average) {
+CubeIsoCrossings compute_cube_iso_crossings(const vdc::ScalarGrid &grid, int i, int j, int k,
+                                            float isovalue) {
     if (i < 0 || j < 0 || k < 0 || i + 1 >= grid_sample_count(grid, 0) ||
         j + 1 >= grid_sample_count(grid, 1) || k + 1 >= grid_sample_count(grid, 2)) {
         throw std::out_of_range("Iso-crossing cube index is outside the grid cell range");
@@ -310,10 +306,7 @@ Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int 
                                                static_cast<std::size_t>(k + cubeVertices[v][2]));
     }
 
-    double sum_x = 0.0;
-    double sum_y = 0.0;
-    double sum_z = 0.0;
-    std::size_t intersection_count = 0;
+    CubeIsoCrossings crossings;
     for (const auto &edge : cubeEdges) {
         const int idx1 = edge[0];
         const int idx2 = edge[1];
@@ -325,23 +318,39 @@ Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int 
         if ((val1 < isovalue && val2 >= isovalue) || (val1 >= isovalue && val2 < isovalue)) {
             const Point intersection = interpolate(vertices[first_index], vertices[second_index],
                                                    val1, val2, isovalue, grid);
-            sum_x += intersection.x();
-            sum_y += intersection.y();
-            sum_z += intersection.z();
-            ++intersection_count;
+            crossings.points[crossings.count++] = intersection;
         }
     }
+    return crossings;
+}
 
-    if (intersection_count != 0U) {
+// Helper function to compute iso-crossing point in an active cube
+// Returns the centroid of edge/isovalue intersections (fallback: cube center).
+// Note: The Delaunay site can still be chosen independently (e.g., cube center
+// vs iso-crossing) via higher-level placement options.
+Point compute_iso_crossing_point(const vdc::ScalarGrid &grid, int i, int j, int k, float isovalue,
+                                 IsoCrossingAverage average) {
+    const CubeIsoCrossings crossings = compute_cube_iso_crossings(grid, i, j, k, isovalue);
+    double sum_x = 0.0;
+    double sum_y = 0.0;
+    double sum_z = 0.0;
+    for (std::size_t index = 0; index < crossings.count; ++index) {
+        sum_x += crossings.points[index].x();
+        sum_y += crossings.points[index].y();
+        sum_z += crossings.points[index].z();
+    }
+
+    if (crossings.count != 0U) {
         if (average == IsoCrossingAverage::DivideByCount) {
-            const float count = static_cast<float>(intersection_count);
+            const float count = static_cast<float>(crossings.count);
             return Point(sum_x / count, sum_y / count, sum_z / count);
         }
-        const double reciprocal = 1.0 / static_cast<double>(intersection_count);
+        const double reciprocal = 1.0 / static_cast<double>(crossings.count);
         return Point(sum_x * reciprocal, sum_y * reciprocal, sum_z * reciprocal);
     }
 
-    return Point(base_x + 0.5f * dx, base_y + 0.5f * dy, base_z + 0.5f * dz);
+    return Point(static_cast<float>(i) + 0.5F, static_cast<float>(j) + 0.5F,
+                 static_cast<float>(k) + 0.5F);
 }
 
 void find_active_cubes(const vdc::ScalarGrid &grid, float isovalue, std::vector<Cube> &cubes) {

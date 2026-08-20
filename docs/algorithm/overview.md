@@ -47,8 +47,12 @@ scalar value, preserving the established closed-surface behavior.
 ### 2. Select Delaunay sites
 
 An active cube contains a bipolar grid edge. The default site is the centroid of its edge/isovalue
-crossings; grid-center placement is available as an explicit mode. The implementation offers two
-mutually exclusive reduction schemes:
+crossings; grid-center placement is available as an explicit mode. Reusable API callers may instead
+supply index-space Hermite normals at those crossings. The Hermite mode minimizes the tangent-plane
+QEF with a mass-point-shifted SVD, allows the solution within a one-cell-expanded cube, and stores the
+same point as both the Delaunay site and isosurface sample. A cube with more than one checkerboard
+facet explicitly falls back to its centroid. The implementation offers two mutually exclusive
+reduction schemes:
 
 - legacy refined-subcube separation, retained for compatibility;
 - greedy maximal separation of crossing samples in physical-distance units, with boundary candidates

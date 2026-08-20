@@ -400,7 +400,7 @@ template <std::size_t Count>
                    "Place Delaunay sites at grid-cube centers instead of isosurface samples.",
                    OptionCategory::Extraction),
          boolean_handler([](CliConfig &config, ParseState &) {
-             config.extraction.site_selection.position_sites_on_isosurface = false;
+             config.extraction.site_selection.placement = SitePlacement::GridCubeCenter;
          })},
         {make_spec("-foldover", {}, 0, "", "disabled", "", {},
                    "Enable deterministic within-cycle fan-foldover resolution.",
