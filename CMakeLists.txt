@@ -44,6 +44,7 @@ set(
 
 include(VdcCompilerOptions)
 find_package(CGAL REQUIRED COMPONENTS Core)
+find_package(Eigen3 REQUIRED)
 
 add_library(vdc_core STATIC
   src/core/diagnostics.cpp
@@ -63,9 +64,15 @@ target_include_directories(vdc_cli
 target_link_libraries(vdc_cli PUBLIC vdc_core)
 vdc_configure_target(vdc_cli)
 
-add_library(vdc_geometry STATIC src/geometry/triangle_intersection.cpp)
+add_library(vdc_geometry STATIC
+  src/geometry/hermite_qef.cpp
+  src/geometry/triangle_intersection.cpp
+)
 target_include_directories(vdc_geometry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(vdc_geometry PUBLIC vdc_core CGAL::CGAL)
+target_link_libraries(vdc_geometry
+  PUBLIC vdc_core CGAL::CGAL
+  PRIVATE Eigen3::Eigen
+)
 vdc_configure_target(vdc_geometry)
 
 add_library(vdc_pipeline STATIC

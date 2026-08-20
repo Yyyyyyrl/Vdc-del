@@ -12,6 +12,7 @@ enum class ErrorCode {
     InvalidNrrd,
     UnsupportedNrrdType,
     InvalidGrid,
+    InvalidHermiteData,
     AllocationOverflow,
     DuplicateSiteConflict,
     DelaunayConstructionFailed,

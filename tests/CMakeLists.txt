@@ -42,6 +42,13 @@ vdc_configure_target(vdc-test-triangle-intersection)
 add_test(NAME unit.triangle_intersection COMMAND vdc-test-triangle-intersection)
 set_tests_properties(unit.triangle_intersection PROPERTIES LABELS unit)
 
+add_executable(vdc-test-hermite-qef unit/test_hermite_qef.cpp)
+target_include_directories(vdc-test-hermite-qef PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(vdc-test-hermite-qef PRIVATE vdc_geometry Catch2::Catch2WithMain)
+vdc_configure_target(vdc-test-hermite-qef)
+add_test(NAME unit.hermite_qef COMMAND vdc-test-hermite-qef)
+set_tests_properties(unit.hermite_qef PROPERTIES LABELS unit)
+
 add_executable(vdc-test-delaunay-state unit/test_delaunay_state.cpp)
 target_include_directories(vdc-test-delaunay-state PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(vdc-test-delaunay-state PRIVATE vdc_pipeline Catch2::Catch2WithMain)
