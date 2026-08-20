@@ -23,12 +23,14 @@ option(VDC_ENABLE_WARNINGS "Enable project warning flags" ON)
 option(VDC_ENABLE_WARNINGS_AS_ERRORS "Treat project warnings as errors" OFF)
 option(VDC_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(VDC_BUILD_CGAL_MESHER "Build the experimental CGAL mesher" OFF)
+option(VDC_BUILD_HGEN_EXPERIMENTS "Build the external-HGen comparison driver" OFF)
 option(
   VDC_ENABLE_LOCAL_DATA_TESTS
   "Enable manual local-corpus characterization against a frozen benchmark report"
   OFF
 )
 set(TEEM_ROOT "" CACHE PATH "Optional Teem installation prefix")
+set(HGEN_ROOT "" CACHE PATH "External HGen checkout used by opt-in experiments")
 set(VDC_LOCAL_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/volvis" CACHE PATH
     "Local NRRD corpus directory for the opt-in characterization gate")
 set(VDC_LOCAL_IJKMESHINFO "${CMAKE_CURRENT_SOURCE_DIR}/tool/ijkmeshinfo" CACHE FILEPATH
@@ -105,7 +107,7 @@ target_include_directories(vdc_pipeline
 target_link_libraries(vdc_pipeline PUBLIC vdc_core vdc_geometry)
 vdc_configure_target(vdc_pipeline)
 
-if(VDC_BUILD_EXTRACTOR OR VDC_BUILD_CGAL_MESHER)
+if(VDC_BUILD_EXTRACTOR OR VDC_BUILD_CGAL_MESHER OR VDC_BUILD_HGEN_EXPERIMENTS)
   find_package(Teem REQUIRED)
 
   add_library(vdc_io STATIC
@@ -140,6 +142,18 @@ if(VDC_BUILD_CGAL_MESHER)
     )
   endif()
   add_subdirectory(tools/cgal_mesher)
+endif()
+
+if(VDC_BUILD_HGEN_EXPERIMENTS)
+  if(HGEN_ROOT STREQUAL "")
+    message(FATAL_ERROR "VDC_BUILD_HGEN_EXPERIMENTS requires HGEN_ROOT")
+  endif()
+  if(NOT EXISTS "${HGEN_ROOT}/include/hgen_hermite.tpp")
+    message(FATAL_ERROR
+      "HGEN_ROOT does not contain include/hgen_hermite.tpp: ${HGEN_ROOT}"
+    )
+  endif()
+  add_subdirectory(tools/hgen_experiment)
 endif()
 
 set(vdc_install_targets vdc-meshdist)

@@ -10,6 +10,24 @@ cube. Site placement uses that sample by default and can explicitly use the cube
 separation filters the active-cube list in a refined index grid. Maximal separation instead enumerates
 surface/grid-edge samples and greedily accepts a maximal set subject to physical-distance thresholds.
 
+An opt-in reusable-API path accepts a dependency-neutral `HermiteNormalSource`. For each eligible
+active cube it visits the established twelve grid edges in fixed order, queries one index-space normal
+at every bipolar-edge intersection, and solves the mass-point-shifted QEF from those point/normal
+pairs. The solution is projected only when it leaves the cube expanded by one cell in every axis. It
+becomes both the surface site and its `isosurface_sample`, so single-cycle positioning retains the QEF
+result. Cubes with more than one checkerboard-sign facet use their precomputed centroid without
+querying the normal source. Invalid or missing normals fail explicitly.
+
+The initial Hermite mode rejects maximal separation, supersampling, and refinement because those
+paths do not yet preserve the required cube ownership or normal-query coordinate contract. Legacy
+cube separation remains supported.
+
+The opt-in adapter under `tools/hgen_experiment/` constructs HGen sphere, cube, or two-cube fields,
+uses HGen's x-fast scalar-grid generation directly in memory, and forwards arbitrary crossing-point
+normal queries through this API. The paired driver runs the same field once with centroid placement
+and once with Hermite placement; HGen is an external read-only dependency and is absent from default
+VDC-del binaries.
+
 Maximal-separation ordering is part of determinism:
 
 1. boundary candidates are considered first;

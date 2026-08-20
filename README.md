@@ -14,18 +14,26 @@ An experimental `vdc-cgal-mesher` comparison tool is available only when configu
 `VDC_BUILD_CGAL_MESHER=ON`; it is not part of the default build.
 
 The source tree also exposes a source-level C++ API under `include/vdc/`. The current install rule
-installs the executables, not a packaged C++ SDK.
+installs the executables, not a packaged C++ SDK. API callers can optionally provide analytic
+index-space normals through `HermiteNormalSource` and select Hermite-QEF site placement; the standard
+NRRD command-line path continues to use centroid placement because scalar NRRDs do not supply that
+normal source.
 
 ## Requirements
 
 - CMake 3.20 or newer;
 - a C++17 compiler;
 - CGAL with the Core component;
+- Eigen3 for the Hermite QEF numerical kernel;
 - Teem when building `vdc-del`;
 - Python 3 when building or running the test suite.
 
 Catch2 3.8.1 is fetched by CMake when tests are enabled. A cached or locally supplied Catch2 source
 can be used in offline builds.
+
+HGen is an optional external LGPL-3.0-or-later experiment dependency. It is not fetched, vendored,
+or used by default targets. See [the focused adapter README](tools/hgen_experiment/README.md) for the
+opt-in build and distribution boundary.
 
 ## Build and test
 

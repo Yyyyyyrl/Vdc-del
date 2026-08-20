@@ -10,7 +10,7 @@ headers are not yet a versioned binary SDK.
 ```text
 vdc_core
 ├── vdc_cli
-├── vdc_geometry ── CGAL::CGAL
+├── vdc_geometry ── CGAL::CGAL + Eigen3::Eigen
 │   ├── vdc_pipeline
 │   └── vdc-meshdist
 ├── vdc_pipeline ── vdc_geometry
@@ -20,20 +20,28 @@ vdc-del ── vdc_cli + vdc_pipeline + vdc_io
 
 vdc_cgal_mesher ── vdc_core + CGAL::CGAL       (optional)
 vdc-cgal-mesher ── vdc_cgal_mesher + vdc_io    (optional)
+
+vdc_hgen_adapter ── vdc_pipeline + external HGen headers    (optional)
+vdc-hgen-experiment ── vdc_hgen_adapter + vdc_io            (optional)
 ```
 
 `vdc_core` owns public values, diagnostics, scalar-grid storage, and run-owned metrics.
-`vdc_geometry` owns reusable CGAL-backed predicates. `vdc_pipeline` owns extraction algorithms and
-depends on CGAL through `vdc_geometry` and its private Delaunay implementation. `vdc_io` is the only
-target that links Teem. `vdc_cli` converts the generated command-line registry into
+`vdc_geometry` owns reusable CGAL-backed predicates and the Eigen-backed Hermite QEF numerical
+kernel. `vdc_pipeline` owns extraction algorithms and depends on CGAL through `vdc_geometry` and its
+private Delaunay implementation. `vdc_io` is the only target that links Teem. `vdc_cli` converts the
+generated command-line registry into
 `ExtractionOptions`. The two applications contain presentation, filesystem, and process-exit
 policy. The optional experimental mesher has a dependency-neutral internal contract and keeps its
 CGAL Mesh_3 implementation behind the `vdc_cgal_mesher` target.
 
-Setting both `VDC_BUILD_EXTRACTOR=OFF` and `VDC_BUILD_CGAL_MESHER=OFF` omits Teem discovery,
-`vdc_io`, and `vdc-del`; `vdc_cli`, `vdc-meshdist`, and Teem-independent tests remain buildable.
-Enabling only the experimental mesher creates `vdc_io` for the shared NRRD reader and OFF writer
-without building `vdc-del`.
+The optional HGen adapter is enabled only with `VDC_BUILD_HGEN_EXPERIMENTS=ON` and an external
+`HGEN_ROOT`. It generates scalar grids in memory and implements `HermiteNormalSource` without
+exposing HGen types to the pipeline. Its driver and tests are not installed or built by default.
+
+Setting `VDC_BUILD_EXTRACTOR=OFF`, `VDC_BUILD_CGAL_MESHER=OFF`, and
+`VDC_BUILD_HGEN_EXPERIMENTS=OFF` omits Teem discovery, `vdc_io`, and `vdc-del`; `vdc_cli`,
+`vdc-meshdist`, and Teem-independent tests remain buildable. Enabling either experimental tool
+creates `vdc_io` for the shared NRRD reader and OFF writer without necessarily building `vdc-del`.
 
 ## Source ownership
 
@@ -46,7 +54,7 @@ without building `vdc-del`.
 | `src/grid/` | `ScalarGrid` implementation |
 | `src/processing/vdc_grid.*` | Internal interpolation, supersampling, active-cube, and boundary operations |
 | `src/delaunay/` | Strong IDs, deterministic site canonicalization, and Delaunay metadata |
-| `src/geometry/` | Production triangle-intersection predicate |
+| `src/geometry/` | Production triangle-intersection predicate and Hermite QEF numerical kernel |
 | `src/cycles/` | Explicit cycle topology, positioning, resolution, and validation |
 | `src/processing/` | Extraction orchestration and adapters around the stabilized algorithm kernels |
 | `src/mesh/` | Complete mesh construction and the single index-to-physical transform |
@@ -54,6 +62,7 @@ without building `vdc-del`.
 | `src/vdc_debug.*` | Run-scoped trace and compatibility dump support under `vdc::debug` |
 | `src/tools/` | Standalone `vdc-meshdist` application |
 | `tools/cgal_mesher/` | Opt-in CGAL Mesh_3 comparison library, application, and focused documentation |
+| `tools/hgen_experiment/` | Opt-in external-HGen adapter and paired centroid/Hermite driver |
 | `tests/` | Unit, integration, fixtures, and characterization support |
 | `scripts/` | Regression and benchmark automation |
 
@@ -73,6 +82,17 @@ vdc::Result<vdc::ExtractionResult> vdc::extract_isosurface(
     vdc::DiagnosticSink* diagnostics = nullptr);
 ```
 
+Callers with analytic Hermite normals use the additive input form:
+
+```cpp
+vdc::ExtractionInput input{grid, &normal_source};
+auto result = vdc::extract_isosurface(input, options, diagnostics);
+```
+
+`HermiteNormalSource` receives an index-space edge-intersection point and returns a normal in the
+same coordinate system. The original overload supplies no normal source and retains centroid
+placement by default.
+
 `ExtractionResult` returns a dependency-neutral `Mesh`, `PipelineStats`, and diagnostics. Public
 mesh indices are 64-bit. `ScalarGrid` owns one contiguous `float` buffer plus a shape and diagonal
 origin/spacing transform. Public APIs expose neither CGAL nor Teem types.
@@ -89,6 +109,8 @@ context used by the application and tests.
 2. The pipeline validates options, narrows the isovalue once to preserve historical `float`
    classification, optionally supersamples, and clamps a crossing boundary shell.
 3. Active cubes are found. Legacy separation or physical-distance maximal separation selects sites.
+   The normal centroid sample remains the default; an explicit Hermite mode may instead query
+   normals at cube-edge crossings and place both the site and its sample with a bounded QEF solve.
 4. Exact duplicate candidates are canonicalized before CGAL constructs the Delaunay triangulation;
    dummy boundary sites bound relevant Voronoi regions.
 5. Optional facet-angle refinement inserts deterministic candidates subject to budgets.

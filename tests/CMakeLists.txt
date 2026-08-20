@@ -56,6 +56,19 @@ vdc_configure_target(vdc-test-hermite-placement)
 add_test(NAME unit.hermite_placement COMMAND vdc-test-hermite-placement)
 set_tests_properties(unit.hermite_placement PROPERTIES LABELS unit)
 
+if(TARGET vdc_hgen_adapter)
+  add_executable(vdc-test-hgen-adapter unit/test_hgen_adapter.cpp)
+  target_include_directories(
+    vdc-test-hgen-adapter PRIVATE ${PROJECT_SOURCE_DIR}/tools/hgen_experiment
+  )
+  target_link_libraries(
+    vdc-test-hgen-adapter PRIVATE vdc_hgen_adapter Catch2::Catch2WithMain
+  )
+  vdc_configure_target(vdc-test-hgen-adapter)
+  add_test(NAME experimental.hgen_adapter COMMAND vdc-test-hgen-adapter)
+  set_tests_properties(experimental.hgen_adapter PROPERTIES LABELS "experimental;unit")
+endif()
+
 add_executable(vdc-test-delaunay-state unit/test_delaunay_state.cpp)
 target_include_directories(vdc-test-delaunay-state PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(vdc-test-delaunay-state PRIVATE vdc_pipeline Catch2::Catch2WithMain)
